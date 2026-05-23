@@ -49,14 +49,24 @@
 
       if (result.ok && message.type === createExportMessageType) {
         const exporter = root.ChatGptHandoffVisibleConversationExporter;
-        sendResponse(
-          createStoredExport(
+        Promise.resolve()
+          .then(() =>
             exporter.createVisibleConversationExport({
               document: root.document,
               sourceUrl: root.location.href
             })
           )
-        );
+          .then(createStoredExport)
+          .then(sendResponse)
+          .catch(() => {
+            sendResponse(
+              traceContext.createFailureResult({
+                reason: "Conversation Export creation failed",
+                nextAction: "Reload the ChatGPT page and try again.",
+                stage: "create-visible-export"
+              })
+            );
+          });
         return true;
       }
 

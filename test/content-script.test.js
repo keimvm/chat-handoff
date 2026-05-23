@@ -29,6 +29,10 @@ function loadContentScript(options = {}) {
     ChatGptHandoffTraceContext: require("../src/trace-context.js"),
     ChatGptHandoffVisibleConversationExporter: {
       createVisibleConversationExport() {
+        if (options.createVisibleConversationExport) {
+          return options.createVisibleConversationExport();
+        }
+
         return {
           ok: true,
           filename: "chatgpt-conversation.md",
@@ -48,15 +52,20 @@ function loadContentScript(options = {}) {
         response = nextResponse;
       });
       return response;
+    },
+    sendAsync(message) {
+      return new Promise((resolve) => {
+        listener(message, {}, resolve);
+      });
     }
   };
 }
 
-test("transfers a visible Conversation Export through create, chunk read, and clear messages", () => {
+test("transfers a visible Conversation Export through create, chunk read, and clear messages", async () => {
   const longMarkdown = "# Export\n\n" + "Long conversation line\n".repeat(5000);
   const contentScript = loadContentScript({ markdown: longMarkdown });
 
-  const created = contentScript.send({ type: "CHATGPT_HANDOFF_CREATE_VISIBLE_EXPORT" });
+  const created = await contentScript.sendAsync({ type: "CHATGPT_HANDOFF_CREATE_VISIBLE_EXPORT" });
 
   assert.equal(created.ok, true);
   assert.equal(created.filename, "chatgpt-conversation.md");
@@ -101,4 +110,22 @@ test("transfers a visible Conversation Export through create, chunk read, and cl
   });
   assert.equal(afterClear.ok, false);
   assert.equal(afterClear.traceContext.stage, "read-visible-export-chunk");
+});
+
+test("stores a visible Conversation Export created asynchronously", async () => {
+  const contentScript = loadContentScript({
+    createVisibleConversationExport: async () => ({
+      ok: true,
+      filename: "chatgpt-conversation.md",
+      markdown: "async export"
+    })
+  });
+
+  const created = await contentScript.sendAsync({ type: "CHATGPT_HANDOFF_CREATE_VISIBLE_EXPORT" });
+
+  assert.equal(created.ok, true);
+  assert.equal(created.filename, "chatgpt-conversation.md");
+  assert.equal(created.markdown, undefined);
+  assert.equal(created.markdownLength, "async export".length);
+  assert.match(created.exportId, /^visible-export-/);
 });

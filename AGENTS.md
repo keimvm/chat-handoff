@@ -1,5 +1,9 @@
 # AGENTS.md
 
+## 日本語出力ポリシー
+
+この repository は日本語ファーストで運用する。（GitHub Issueのテキストも）
+
 ## Agent skills
 
 ### Issue tracker

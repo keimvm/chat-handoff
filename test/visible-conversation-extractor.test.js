@@ -21,6 +21,9 @@ function element(tagName, attributes = {}, children = []) {
     getAttribute(name) {
       return Object.prototype.hasOwnProperty.call(attributes, name) ? attributes[name] : null;
     },
+    hasAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(attributes, name);
+    },
     matches(selector) {
       if (selector === "button, svg, nav, form, input, textarea, select") {
         return ["BUTTON", "SVG", "NAV", "FORM", "INPUT", "TEXTAREA", "SELECT"].includes(normalizedTagName);
@@ -105,6 +108,103 @@ test("extracts ordered visible User and Assistant turns with basic Content Struc
       {
         role: "assistant",
         markdown: "Read [the source](https://example.com).\n\n```js\nconsole.log(\"ok\");\n```"
+      }
+    ]
+  });
+});
+
+test("extracts numbered lists, quotes, and tables as Markdown Content Structure", () => {
+  const turns = [
+    element("article", { "data-testid": "conversation-turn-1", "data-message-author-role": "assistant" }, [
+      element("p", {}, [text("Checklist:")]),
+      element("ol", {}, [
+        element("li", {}, [text("First")]),
+        element("li", {}, [text("Second")])
+      ]),
+      element("blockquote", {}, [element("p", {}, [text("quoted line")])]),
+      element("table", {}, [
+        element("thead", {}, [
+          element("tr", {}, [
+            element("th", {}, [text("Name")]),
+            element("th", {}, [text("Status")])
+          ])
+        ]),
+        element("tbody", {}, [
+          element("tr", {}, [
+            element("td", {}, [text("alpha")]),
+            element("td", {}, [text("ready")])
+          ])
+        ])
+      ])
+    ])
+  ];
+
+  const conversation = extractVisibleConversation({
+    document: {
+      querySelectorAll() {
+        return turns;
+      }
+    },
+    sourceUrl: "https://chatgpt.com/c/abc123",
+    exportedAt: "2026-05-23T03:04:05.000Z"
+  });
+
+  assert.equal(
+    conversation.turns[0].markdown,
+    [
+      "Checklist:",
+      "",
+      "1. First",
+      "2. Second",
+      "",
+      "> quoted line",
+      "",
+      "| Name | Status |",
+      "| --- | --- |",
+      "| alpha | ready |"
+    ].join("\n")
+  );
+});
+
+test("extracts visible Referenced Attachment metadata without embedded binary content", () => {
+  const turns = [
+    element("article", { "data-testid": "conversation-turn-1", "data-message-author-role": "user" }, [
+      element("p", {}, [text("Please use these references.")]),
+      element("img", {
+        alt: "Quarterly chart",
+        src: "https://example.com/chart.png"
+      }),
+      element("a", {
+        href: "data:application/pdf;base64,JVBERi0x",
+        download: "",
+        "aria-label": "private-report.pdf"
+      }, [text("private-report.pdf")])
+    ])
+  ];
+
+  const conversation = extractVisibleConversation({
+    document: {
+      querySelectorAll() {
+        return turns;
+      }
+    },
+    sourceUrl: "https://chatgpt.com/c/abc123",
+    exportedAt: "2026-05-23T03:04:05.000Z"
+  });
+
+  assert.deepEqual(conversation.turns[0], {
+    role: "user",
+    markdown: "Please use these references.",
+    attachments: [
+      {
+        kind: "image",
+        name: "chart.png",
+        altText: "Quarterly chart",
+        url: "https://example.com/chart.png"
+      },
+      {
+        kind: "file",
+        name: "private-report.pdf"
       }
     ]
   });
