@@ -2,7 +2,7 @@
 
 ## 日本語出力ポリシー
 
-この repository は日本語ファーストで運用する。（GitHub Issueのテキストも）
+この repository の自然言語ドキュメントは日本語ファーストで運用する。（GitHub Issue のテキストも）
 
 ## Agent skills
 

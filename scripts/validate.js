@@ -23,6 +23,13 @@ function validateManifestObject(manifest) {
     throw new Error("at least one content script is required");
   }
 
+  if (
+    (Array.isArray(manifest.permissions) && manifest.permissions.includes("storage")) ||
+    (Array.isArray(manifest.optional_permissions) && manifest.optional_permissions.includes("storage"))
+  ) {
+    throw new Error("storage permission is not allowed");
+  }
+
   return true;
 }
 
@@ -54,16 +61,77 @@ function listJavaScriptFiles(rootDir) {
   return files;
 }
 
-function validateJavaScriptSyntax(files) {
+function listExtensionRuntimeJavaScriptFiles(rootDir) {
+  const runtimeDirs = ["src", "popup", "offscreen"];
+  return runtimeDirs.flatMap((dirName) => {
+    const dir = path.join(rootDir, dirName);
+    if (!fs.existsSync(dir)) {
+      return [];
+    }
+    return listJavaScriptFiles(dir);
+  });
+}
+
+function validateJavaScriptSyntax(files, options = {}) {
+  const checkJavaScriptFile =
+    options.checkJavaScriptFile ||
+    ((file) => childProcess.execFileSync(process.execPath, ["--check", file], { stdio: "pipe" }));
+
   for (const file of files) {
-    childProcess.execFileSync(process.execPath, ["--check", file], { stdio: "pipe" });
+    checkJavaScriptFile(file);
   }
   return true;
 }
 
-function runValidation(rootDir) {
+function validatePrivacyGuardSources(sources) {
+  const externalTransferPatterns = [
+    /\bfetch\s*\(/,
+    /\bXMLHttpRequest\b/,
+    /\bnavigator\.sendBeacon\s*\(/
+  ];
+  const persistentStoragePatterns = [
+    /\bchrome\.storage\b/,
+    /\blocalStorage\b/,
+    /\bsessionStorage\b/,
+    /\bindexedDB\b/,
+    /\bcaches\b/
+  ];
+
+  for (const { filePath, source } of sources) {
+    if (externalTransferPatterns.some((pattern) => pattern.test(source))) {
+      throw new Error(`External transfer API is not allowed in ${filePath}`);
+    }
+
+    if (persistentStoragePatterns.some((pattern) => pattern.test(source))) {
+      throw new Error(`Persistent storage API is not allowed in ${filePath}`);
+    }
+  }
+
+  return true;
+}
+
+function validatePrivacyGuards(rootDir) {
+  const sources = listExtensionRuntimeJavaScriptFiles(rootDir).map((filePath) => ({
+    filePath,
+    source: fs.readFileSync(filePath, "utf8")
+  }));
+  return validatePrivacyGuardSources(sources);
+}
+
+function runFixtureTests(rootDir, options = {}) {
+  const runCommand =
+    options.runCommand ||
+    ((command, args) => childProcess.execFileSync(command, args, { cwd: rootDir, stdio: "inherit" }));
+
+  runCommand(process.execPath, ["--test"]);
+  return true;
+}
+
+function runValidation(rootDir, options = {}) {
   validateManifestFile(path.join(rootDir, "manifest.json"));
-  validateJavaScriptSyntax(listJavaScriptFiles(rootDir));
+  validateJavaScriptSyntax(listJavaScriptFiles(rootDir), options);
+  validatePrivacyGuards(rootDir);
+  runFixtureTests(rootDir, options);
 }
 
 if (require.main === module) {
@@ -74,8 +142,12 @@ if (require.main === module) {
 
 module.exports = {
   listJavaScriptFiles,
+  listExtensionRuntimeJavaScriptFiles,
+  runFixtureTests,
   runValidation,
   validateJavaScriptSyntax,
   validateManifestFile,
-  validateManifestObject
+  validateManifestObject,
+  validatePrivacyGuards,
+  validatePrivacyGuardSources
 };
