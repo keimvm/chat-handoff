@@ -1,12 +1,13 @@
 (function registerContentScript(root) {
-  const messageType = "CHATGPT_HANDOFF_CHECK_TARGET";
+  const checkTargetMessageType = "CHATGPT_HANDOFF_CHECK_TARGET";
+  const createExportMessageType = "CHATGPT_HANDOFF_CREATE_VISIBLE_EXPORT";
 
   if (!root.chrome || !root.chrome.runtime || !root.chrome.runtime.onMessage) {
     return;
   }
 
   root.chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    if (!message || message.type !== messageType) {
+    if (!message || (message.type !== checkTargetMessageType && message.type !== createExportMessageType)) {
       return false;
     }
 
@@ -19,8 +20,19 @@
         document: root.document
       });
 
-      if (result.ok) {
+      if (result.ok && message.type === checkTargetMessageType) {
         sendResponse(result);
+        return true;
+      }
+
+      if (result.ok && message.type === createExportMessageType) {
+        const exporter = root.ChatGptHandoffVisibleConversationExporter;
+        sendResponse(
+          exporter.createVisibleConversationExport({
+            document: root.document,
+            sourceUrl: root.location.href
+          })
+        );
         return true;
       }
 
@@ -36,9 +48,12 @@
     } catch (_error) {
       sendResponse(
         traceContext.createFailureResult({
-          reason: "Target Conversation check failed",
+          reason:
+            message.type === createExportMessageType
+              ? "Conversation Export creation failed"
+              : "Target Conversation check failed",
           nextAction: "Reload the ChatGPT page and try again.",
-          stage: "detect-target-conversation"
+          stage: message.type === createExportMessageType ? "create-visible-export" : "detect-target-conversation"
         })
       );
     }

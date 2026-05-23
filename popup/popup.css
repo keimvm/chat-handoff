@@ -58,6 +58,26 @@ h1 {
   padding: 12px;
 }
 
+.actions-panel {
+  display: grid;
+}
+
+button {
+  min-height: 36px;
+  border: 1px solid #111827;
+  border-radius: 8px;
+  background: #111827;
+  color: #ffffff;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
 .field-label {
   display: block;
   margin-bottom: 2px;
@@ -79,6 +99,12 @@ code {
   .trace-panel {
     background: #1f2937;
     border-color: #374151;
+  }
+
+  button {
+    border-color: #e5e7eb;
+    background: #f9fafb;
+    color: #111827;
   }
 
   .status-detail,

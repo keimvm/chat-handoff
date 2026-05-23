@@ -23,6 +23,9 @@
       "js": [
         "src/trace-context.js",
         "src/target-conversation.js",
+        "src/conversation-export.js",
+        "src/visible-conversation-extractor.js",
+        "src/visible-conversation-exporter.js",
         "src/content-script.js"
       ],
       "run_at": "document_idle"
