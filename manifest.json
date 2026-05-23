@@ -1,0 +1,39 @@
+{
+  "manifest_version": 3,
+  "name": "ChatGPT Handoff",
+  "version": "0.1.0",
+  "description": "Export the currently open ChatGPT Target Conversation as Markdown.",
+  "action": {
+    "default_title": "ChatGPT Handoff",
+    "default_popup": "popup/popup.html"
+  },
+  "permissions": [
+    "activeTab",
+    "clipboardWrite",
+    "offscreen"
+  ],
+  "background": {
+    "service_worker": "src/background.js"
+  },
+  "host_permissions": [
+    "https://chatgpt.com/*",
+    "https://chat.openai.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chatgpt.com/*",
+        "https://chat.openai.com/*"
+      ],
+      "js": [
+        "src/trace-context.js",
+        "src/target-conversation.js",
+        "src/conversation-export.js",
+        "src/visible-conversation-extractor.js",
+        "src/visible-conversation-exporter.js",
+        "src/content-script.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
