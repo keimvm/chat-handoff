@@ -58,8 +58,10 @@ function createPopupHarness(options) {
 
   let domContentLoaded = null;
   const sentMessages = [];
+  const runtimeMessages = [];
   const clearedExportIds = [];
   let clipboardText = null;
+  let offscreenClipboardText = null;
   const markdown = options.markdown;
 
   const root = {
@@ -103,7 +105,21 @@ function createPopupHarness(options) {
     },
     chrome: {
       runtime: {
-        lastError: null
+        lastError: null,
+        sendMessage(message, callback) {
+          runtimeMessages.push(message);
+          if (message.type === "CHATGPT_HANDOFF_COPY_MARKDOWN_OFFSCREEN") {
+            offscreenClipboardText = message.markdown;
+            if (options.offscreenClipboardError) {
+              callback({ ok: false });
+              return;
+            }
+            callback({ ok: true });
+            return;
+          }
+
+          callback({ ok: false });
+        }
       },
       tabs: {
         query(_query, callback) {
@@ -158,9 +174,13 @@ function createPopupHarness(options) {
   return {
     elements,
     sentMessages,
+    runtimeMessages,
     clearedExportIds,
     get clipboardText() {
       return clipboardText;
+    },
+    get offscreenClipboardText() {
+      return offscreenClipboardText;
     }
   };
 }
@@ -192,11 +212,12 @@ test("copies a Target Conversation through chunked transport and clears the expo
   assert.equal(popup.elements.get("statusLabel").textContent, "Markdown copied");
 });
 
-test("clears the Conversation Export and shows content-free Trace Context after copy failure", async () => {
+test("clears the Conversation Export and offers download recovery when both clipboard paths fail", async () => {
   const secretMarkdown = "# Export\n\nUser secret alice@example.com token-123";
   const popup = createPopupHarness({
     markdown: secretMarkdown,
-    clipboardError: new Error("Clipboard rejected User secret alice@example.com token-123")
+    clipboardError: new Error("Clipboard rejected User secret alice@example.com token-123"),
+    offscreenClipboardError: new Error("Offscreen clipboard rejected User secret alice@example.com token-123")
   });
 
   popup.elements.get("copyButton").click();
@@ -204,7 +225,10 @@ test("clears the Conversation Export and shows content-free Trace Context after 
 
   assert.deepEqual(popup.clearedExportIds, ["visible-export-1"]);
   assert.equal(popup.elements.get("statusLabel").textContent, "Copy Markdown failed");
-  assert.equal(popup.elements.get("traceStage").textContent, "copy-visible-export");
+  assert.match(popup.elements.get("statusDetail").textContent, /Download \.md/);
+  assert.equal(popup.elements.get("traceStage").textContent, "copy-markdown-clipboard");
+  assert.equal(popup.elements.get("actionsPanel").hidden, false);
+  assert.equal(popup.elements.get("downloadButton").disabled, false);
 
   const visibleFailureText = [
     popup.elements.get("statusLabel").textContent,
@@ -215,4 +239,24 @@ test("clears the Conversation Export and shows content-free Trace Context after 
   assert.equal(visibleFailureText.includes("alice@example.com"), false);
   assert.equal(visibleFailureText.includes("token-123"), false);
   assert.equal(visibleFailureText.includes("User secret"), false);
+});
+
+test("falls back to background-managed offscreen clipboard when popup clipboard is rejected", async () => {
+  const markdown = "# Export\n\nFallback copy";
+  const popup = createPopupHarness({
+    markdown,
+    clipboardError: new Error("Popup clipboard rejected")
+  });
+
+  popup.elements.get("copyButton").click();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(popup.clipboardText, markdown);
+  assert.equal(popup.offscreenClipboardText, markdown);
+  assert.deepEqual(
+    popup.runtimeMessages.map((message) => message.type),
+    ["CHATGPT_HANDOFF_COPY_MARKDOWN_OFFSCREEN"]
+  );
+  assert.deepEqual(popup.clearedExportIds, ["visible-export-1"]);
+  assert.equal(popup.elements.get("statusLabel").textContent, "Markdown copied");
 });

@@ -8,8 +8,13 @@
     "default_popup": "popup/popup.html"
   },
   "permissions": [
-    "activeTab"
+    "activeTab",
+    "clipboardWrite",
+    "offscreen"
   ],
+  "background": {
+    "service_worker": "src/background.js"
+  },
   "host_permissions": [
     "https://chatgpt.com/*",
     "https://chat.openai.com/*"

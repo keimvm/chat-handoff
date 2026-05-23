@@ -3,6 +3,7 @@
   const createExportMessageType = "CHATGPT_HANDOFF_CREATE_VISIBLE_EXPORT";
   const readExportChunkMessageType = "CHATGPT_HANDOFF_READ_VISIBLE_EXPORT_CHUNK";
   const clearExportMessageType = "CHATGPT_HANDOFF_CLEAR_VISIBLE_EXPORT";
+  const offscreenCopyMessageType = "CHATGPT_HANDOFF_COPY_MARKDOWN_OFFSCREEN";
   const exportChunkSize = 16384;
   let activeTabId = null;
 
@@ -100,16 +101,20 @@
       const exportResult = await createVisibleExport("copy-visible-export");
       exportId = exportResult.exportId;
       const markdown = await readVisibleExport(exportId);
-      await root.navigator.clipboard.writeText(markdown);
+      await copyMarkdownToClipboard(markdown);
       hideTrace();
       showActions();
       setStatus("ready", "Markdown copied", exportResult.filename);
     } catch (failure) {
-      showFailureResult(normalizeFailure(failure, {
+      const normalizedFailure = normalizeFailure(failure, {
         reason: "Copy Markdown failed",
         nextAction: "Try Download .md or reload the ChatGPT page and try again.",
         stage: "copy-visible-export"
-      }));
+      });
+      showFailureResult(normalizedFailure);
+      if (normalizedFailure.traceContext && normalizedFailure.traceContext.stage === "copy-markdown-clipboard") {
+        showActions();
+      }
     } finally {
       await clearVisibleExport(exportId);
       setActionsBusy(false);
@@ -199,6 +204,36 @@
     } catch (_error) {
       // Nothing user-actionable remains after copy/download has already finished or failed.
     }
+  }
+
+  async function copyMarkdownToClipboard(markdown) {
+    try {
+      await root.navigator.clipboard.writeText(markdown);
+      return;
+    } catch (_error) {
+      await copyMarkdownOffscreen(markdown);
+    }
+  }
+
+  function copyMarkdownOffscreen(markdown) {
+    return new Promise((resolve, reject) => {
+      root.chrome.runtime.sendMessage({
+        type: offscreenCopyMessageType,
+        markdown
+      }, (response) => {
+        const runtimeError = root.chrome.runtime.lastError;
+        if (runtimeError || !response || !response.ok) {
+          reject(root.ChatGptHandoffTraceContext.createFailureResult({
+            reason: "Copy Markdown failed",
+            nextAction: "Download .md to save this Conversation Export, or reload the ChatGPT page and try again.",
+            stage: "copy-markdown-clipboard"
+          }));
+          return;
+        }
+
+        resolve();
+      });
+    });
   }
 
   function sendMessageToActiveTab(message, stage) {
