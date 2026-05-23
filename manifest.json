@@ -39,6 +39,7 @@
         "https://chat.openai.com/*"
       ],
       "js": [
+        "src/message-contract.js",
         "src/trace-context.js",
         "src/target-conversation.js",
         "src/conversation-export.js",

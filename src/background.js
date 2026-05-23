@@ -1,9 +1,14 @@
 (function initializeBackground(root) {
-  const copyMarkdownOffscreenMessageType = "CHATGPT_HANDOFF_COPY_MARKDOWN_OFFSCREEN";
-  const injectContentScriptsMessageType = "CHATGPT_HANDOFF_INJECT_CONTENT_SCRIPTS";
-  const writeOffscreenClipboardMessageType = "CHATGPT_HANDOFF_WRITE_OFFSCREEN_CLIPBOARD";
+  if (typeof root.importScripts === "function" && !root.ChatGptHandoffMessageContract) {
+    root.importScripts("message-contract.js");
+  }
+
+  const messageContract = root.ChatGptHandoffMessageContract;
+  const messageTypes = messageContract.messageTypes;
+  const stages = messageContract.stages;
   const offscreenDocumentPath = "offscreen/offscreen.html";
   const contentScriptFiles = [
+    "src/message-contract.js",
     "src/trace-context.js",
     "src/target-conversation.js",
     "src/conversation-export.js",
@@ -17,7 +22,7 @@
       return false;
     }
 
-    if (message.type === copyMarkdownOffscreenMessageType) {
+    if (message.type === messageTypes.copyMarkdownOffscreen) {
       copyMarkdownOffscreen(message.markdown).then(
         () => sendResponse({ ok: true }),
         () => sendResponse({ ok: false })
@@ -25,14 +30,14 @@
       return true;
     }
 
-    if (message.type === injectContentScriptsMessageType) {
+    if (message.type === messageTypes.injectContentScripts) {
       injectContentScripts(message.tabId).then(
         () => sendResponse({ ok: true }),
         (error) => sendResponse({
           ok: false,
           reason: "ChatGPT Atlas is not supported",
           nextAction: createUnsupportedAtlasAction(error),
-          stage: "atlas-content-script-unsupported"
+          stage: stages.atlasContentScriptUnsupported
         })
       );
       return true;
@@ -66,10 +71,9 @@
 
   function sendOffscreenClipboardMessage(markdown) {
     return new Promise((resolve, reject) => {
-      root.chrome.runtime.sendMessage({
-        type: writeOffscreenClipboardMessageType,
+      root.chrome.runtime.sendMessage(messageContract.createWriteOffscreenClipboardMessage({
         markdown
-      }, (response) => {
+      }), (response) => {
         if (response && response.ok) {
           resolve();
           return;

@@ -1,9 +1,7 @@
 (function registerContentScript(root) {
-  const checkTargetMessageType = "CHATGPT_HANDOFF_CHECK_TARGET";
-  const createExportMessageType = "CHATGPT_HANDOFF_CREATE_VISIBLE_EXPORT";
-  const readExportChunkMessageType = "CHATGPT_HANDOFF_READ_VISIBLE_EXPORT_CHUNK";
-  const clearExportMessageType = "CHATGPT_HANDOFF_CLEAR_VISIBLE_EXPORT";
-  const defaultChunkSize = 16384;
+  const messageContract = root.ChatGptHandoffMessageContract;
+  const messageTypes = messageContract.messageTypes;
+  const stages = messageContract.stages;
   const exportsById = new Map();
   let nextExportId = 1;
 
@@ -14,10 +12,7 @@
   root.chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (
       !message ||
-      (message.type !== checkTargetMessageType &&
-        message.type !== createExportMessageType &&
-        message.type !== readExportChunkMessageType &&
-        message.type !== clearExportMessageType)
+      messageContract.getMessageRoute(message) !== "content-script"
     ) {
       return false;
     }
@@ -26,12 +21,12 @@
     const traceContext = root.ChatGptHandoffTraceContext;
 
     try {
-      if (message.type === readExportChunkMessageType) {
+      if (message.type === messageTypes.readVisibleExportChunk) {
         sendResponse(readExportChunk(message, traceContext));
         return true;
       }
 
-      if (message.type === clearExportMessageType) {
+      if (message.type === messageTypes.clearVisibleExport) {
         exportsById.delete(String(message.exportId || ""));
         sendResponse({ ok: true });
         return true;
@@ -42,12 +37,12 @@
         document: root.document
       });
 
-      if (result.ok && message.type === checkTargetMessageType) {
+      if (result.ok && message.type === messageTypes.checkTarget) {
         sendResponse(result);
         return true;
       }
 
-      if (result.ok && message.type === createExportMessageType) {
+      if (result.ok && message.type === messageTypes.createVisibleExport) {
         const exporter = root.ChatGptHandoffVisibleConversationExporter;
         Promise.resolve()
           .then(() =>
@@ -64,7 +59,7 @@
               traceContext.createFailureResult({
                 reason: "Conversation Export creation failed",
                 nextAction: "Reload the ChatGPT page and try again.",
-                stage: "create-visible-export"
+                stage: stages.createVisibleExport
               })
             );
           });
@@ -75,7 +70,7 @@
         ...traceContext.createFailureResult({
           reason: result.reason,
           nextAction: result.nextAction,
-          stage: "detect-target-conversation"
+          stage: stages.detectTargetConversation
         }),
         status: "unsupported",
         sourceUrl: result.sourceUrl
@@ -84,11 +79,13 @@
       sendResponse(
         traceContext.createFailureResult({
           reason:
-            message.type === createExportMessageType
+            message.type === messageTypes.createVisibleExport
               ? "Conversation Export creation failed"
               : "Target Conversation check failed",
           nextAction: "Reload the ChatGPT page and try again.",
-          stage: message.type === createExportMessageType ? "create-visible-export" : "detect-target-conversation"
+          stage: message.type === messageTypes.createVisibleExport
+            ? stages.createVisibleExport
+            : stages.detectTargetConversation
         })
       );
     }
@@ -101,7 +98,7 @@
       return traceContext.createFailureResult({
         reason: exportResult && exportResult.reason,
         nextAction: exportResult && exportResult.nextAction,
-        stage: exportResult && exportResult.stage || "create-visible-export"
+        stage: exportResult && exportResult.stage || stages.createVisibleExport
       });
     }
 
@@ -128,13 +125,13 @@
       return traceContext.createFailureResult({
         reason: "Conversation Export is unavailable",
         nextAction: "Create the Conversation Export again.",
-        stage: "read-visible-export-chunk"
+        stage: stages.readVisibleExportChunk
       });
     }
 
     const offset = Math.max(0, Number.parseInt(message.offset, 10) || 0);
-    const requestedChunkSize = Math.max(1, Number.parseInt(message.chunkSize, 10) || defaultChunkSize);
-    const chunkSize = Math.min(requestedChunkSize, defaultChunkSize);
+    const requestedChunkSize = Math.max(1, Number.parseInt(message.chunkSize, 10) || messageContract.exportChunkSize);
+    const chunkSize = Math.min(requestedChunkSize, messageContract.exportChunkSize);
     const nextOffset = Math.min(offset + chunkSize, storedExport.markdown.length);
 
     return {

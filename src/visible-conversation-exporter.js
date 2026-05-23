@@ -1,14 +1,20 @@
 (function exposeVisibleConversationExporter(root, factory) {
   if (typeof module === "object" && module.exports) {
-    module.exports = factory(require("./visible-conversation-extractor.js"), require("./conversation-export.js"));
+    module.exports = factory(
+      require("./visible-conversation-extractor.js"),
+      require("./conversation-export.js"),
+      require("./message-contract.js")
+    );
   } else {
     root.ChatGptHandoffVisibleConversationExporter = factory(
       root.ChatGptHandoffVisibleConversationExtractor,
-      root.ChatGptHandoffConversationExport
+      root.ChatGptHandoffConversationExport,
+      root.ChatGptHandoffMessageContract
     );
   }
-})(typeof globalThis !== "undefined" ? globalThis : this, function factory(extractor, conversationExport) {
+})(typeof globalThis !== "undefined" ? globalThis : this, function factory(extractor, conversationExport, messageContract) {
   const turnSelector = "main [data-testid^='conversation-turn-']";
+  const stages = messageContract.stages;
 
   async function createVisibleConversationExport(input) {
     if (hasInProgressAssistantResponse(input.document)) {
@@ -17,7 +23,7 @@
         status: "blocked",
         reason: "Assistant response is still in progress",
         nextAction: "Wait for the Assistant response to finish, then export again.",
-        stage: "create-visible-export"
+        stage: stages.createVisibleExport
       };
     }
 

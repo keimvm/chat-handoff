@@ -27,6 +27,7 @@ function loadContentScript(options = {}) {
       }
     },
     ChatGptHandoffTraceContext: require("../src/trace-context.js"),
+    ChatGptHandoffMessageContract: require("../src/message-contract.js"),
     ChatGptHandoffVisibleConversationExporter: {
       createVisibleConversationExport(input) {
         if (options.onCreateVisibleConversationExport) {
