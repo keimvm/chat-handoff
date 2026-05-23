@@ -82,6 +82,25 @@ test("creates a Markdown Conversation Export from the current page DOM", async (
   assert.match(result.markdown, /### User\n\nHello export/);
 });
 
+test("creates a Conversation Copy when requested", async () => {
+  const result = await createVisibleConversationExport({
+    document: {
+      querySelectorAll() {
+        return [turnElement("user", "Hello copy")];
+      }
+    },
+    sourceUrl: "https://chatgpt.com/c/abc123",
+    exportedAt: "2026-05-23T03:04:05.000Z",
+    format: "copy"
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.filename, "chatgpt-conversation-2026-05-23T03-04-05-000Z.md");
+  assert.equal(result.markdown.startsWith("## Conversation\n\n### User\n\nHello copy"), true);
+  assert.doesNotMatch(result.markdown, /Source:/);
+  assert.doesNotMatch(result.markdown, /Completeness Notice/);
+});
+
 test("blocks export while an Assistant response is still in progress", async () => {
   const result = await createVisibleConversationExport({
     document: {
@@ -137,7 +156,7 @@ test("loads older Conversation Turns before exporting when the top can be confir
   assert.equal(result.ok, true);
   assert.deepEqual(scrollCalls, [0, 320]);
   assert.equal(documentScrollRoot.scrollTop, 320);
-  assert.match(result.markdown, /All available Conversation Turns were loaded before export\./);
+  assert.doesNotMatch(result.markdown, /All available Conversation Turns were loaded before export\./);
   assert.match(result.markdown, /### User\n\nOlder prompt[\s\S]+### Assistant\n\nCurrent answer/);
 });
 
@@ -257,7 +276,7 @@ test("stops older Conversation Turn loading after bounded attempts when complete
   assert.equal(result.ok, true);
   assert.deepEqual(scrollCalls, [0, 0, 0, 320]);
   assert.equal(documentScrollRoot.scrollTop, 320);
-  assert.match(result.markdown, /Some older Conversation Turns may be missing because the page could not confirm full capture\./);
+  assert.doesNotMatch(result.markdown, /Some older Conversation Turns may be missing because the page could not confirm full capture\./);
 });
 
 test("restores the starting scroll position when older Conversation Turn loading fails", async () => {

@@ -3,7 +3,7 @@ const test = require("node:test");
 
 const { serializeConversationExport } = require("../src/conversation-export.js");
 
-test("serializes a visible Conversation Export with source metadata and ordered turns", () => {
+test("serializes a downloaded Conversation Export with source metadata and ordered turns", () => {
   const markdown = serializeConversationExport({
     sourceUrl: "https://chatgpt.com/c/abc123",
     exportedAt: "2026-05-23T03:04:05.000Z",
@@ -21,7 +21,7 @@ test("serializes a visible Conversation Export with source metadata and ordered 
         markdown: "```js\nconsole.log(\"ok\");\n```"
       }
     ]
-  });
+  }, { format: "download" });
 
   assert.equal(
     markdown,
@@ -30,10 +30,6 @@ test("serializes a visible Conversation Export with source metadata and ordered 
       "",
       "- Source: https://chatgpt.com/c/abc123",
       "- Exported at: 2026-05-23T03:04:05.000Z",
-      "",
-      "## Completeness Notice",
-      "",
-      "Only currently available conversation turns were captured.",
       "",
       "## Conversation",
       "",
@@ -52,6 +48,47 @@ test("serializes a visible Conversation Export with source metadata and ordered 
       ""
     ].join("\n")
   );
+});
+
+test("serializes a Conversation Copy without source metadata or completeness notice", () => {
+  const markdown = serializeConversationExport({
+    sourceUrl: "https://chatgpt.com/c/abc123",
+    exportedAt: "2026-05-23T03:04:05.000Z",
+    completeness: {
+      status: "current-dom",
+      notice: "Only currently available conversation turns were captured."
+    },
+    turns: [
+      {
+        role: "user",
+        markdown: "Please summarize this."
+      },
+      {
+        role: "assistant",
+        markdown: "Done."
+      }
+    ]
+  }, { format: "copy" });
+
+  assert.equal(
+    markdown,
+    [
+      "## Conversation",
+      "",
+      "### User",
+      "",
+      "Please summarize this.",
+      "",
+      "### Assistant",
+      "",
+      "Done.",
+      ""
+    ].join("\n")
+  );
+  assert.doesNotMatch(markdown, /ChatGPT Conversation Export/);
+  assert.doesNotMatch(markdown, /Source:/);
+  assert.doesNotMatch(markdown, /Exported at:/);
+  assert.doesNotMatch(markdown, /Completeness Notice/);
 });
 
 test("serializes Referenced Attachments as visible metadata without binary content", () => {

@@ -34,7 +34,9 @@
     return {
       ok: true,
       filename: createFilename(exportedAt),
-      markdown: conversationExport.serializeConversationExport(conversation)
+      markdown: conversationExport.serializeConversationExport(conversation, {
+        format: input.format
+      })
     };
   }
 

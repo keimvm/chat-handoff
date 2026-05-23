@@ -106,7 +106,7 @@
     setStatus("checking", "Copying Markdown...", "");
 
     try {
-      const exportResult = await createVisibleExport("copy-visible-export");
+      const exportResult = await createVisibleExport("copy-visible-export", "copy");
       exportId = exportResult.exportId;
       const markdown = await readVisibleExport(exportId);
       await copyMarkdownToClipboard(markdown);
@@ -144,7 +144,7 @@
     setStatus("checking", "Preparing download...", "");
 
     try {
-      const exportResult = await createVisibleExport("download-visible-export");
+      const exportResult = await createVisibleExport("download-visible-export", "download");
       exportId = exportResult.exportId;
       const markdown = await readVisibleExport(exportId);
       startDownload({
@@ -166,8 +166,11 @@
     }
   }
 
-  async function createVisibleExport(stage) {
-    const response = await sendMessageToActiveTab({ type: createExportMessageType }, stage);
+  async function createVisibleExport(stage, format) {
+    const response = await sendMessageToActiveTab({
+      type: createExportMessageType,
+      format
+    }, stage);
     if (!response || !response.ok) {
       throw response;
     }

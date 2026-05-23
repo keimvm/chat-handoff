@@ -29,16 +29,16 @@ A file or image that is part of a visible Conversation Turn and should be repres
 _Avoid_: asset, upload artifact
 
 **Conversation Export**:
-A Markdown representation of one Target Conversation, including source metadata, a Completeness Notice, ordered Conversation Turns, and any Referenced Attachments. A Conversation Export can be copied to the clipboard or downloaded as a `.md` file; it does not intentionally include account names, email addresses, workspace names, internal IDs, cookies, or credentials.
-_Avoid_: dump, scrape result, raw transcript
+A Markdown file representation of one Target Conversation, including source metadata, ordered Conversation Turns, and any Referenced Attachments. A Conversation Export is downloaded as a `.md` file; it does not intentionally include account names, email addresses, workspace names, internal IDs, cookies, or credentials.
+_Avoid_: dump, scrape result, raw transcript, clipboard copy
+
+**Conversation Copy**:
+A clipboard-ready Markdown representation of the Conversation Turns and Referenced Attachments from one Target Conversation. A Conversation Copy excludes source metadata and other file-oriented context so it can be pasted directly into another tool.
+_Avoid_: export file, download, metadata copy
 
 **Content Structure**:
 The readable structure of Conversation Turn text, such as paragraphs, lists, code blocks, links, quotes, and tables. Content Structure excludes ChatGPT controls, reaction buttons, model badges, and other interface chrome.
 _Avoid_: styling, UI decoration
-
-**Completeness Notice**:
-A statement in a Conversation Export that tells the reader whether every Conversation Turn appears to have been captured, or whether some turns may be missing.
-_Avoid_: warning blob, debug note
 
 **Trace Context**:
 The non-content diagnostic identifiers shown when export fails, including a Trace ID and Stage. Trace Context helps locate a failure without exposing Conversation Turn text or Referenced Attachment content.
@@ -60,11 +60,11 @@ Domain expert: No. Referenced Attachments that appear in Conversation Turns are 
 
 Dev: What format should the handoff use?
 
-Domain expert: A Conversation Export is Markdown, so it can be pasted into another tool or saved as a `.md` file.
+Domain expert: Use Conversation Copy when pasting into another tool, and Conversation Export when saving a `.md` file.
 
-Dev: What if the conversation is long and older turns cannot be confirmed?
+Dev: Should the copied text include source URL and exported time?
 
-Domain expert: Include a Completeness Notice so the reader knows whether the Conversation Export may be incomplete.
+Domain expert: No. Source metadata belongs to Conversation Export, not Conversation Copy.
 
 Dev: Does Atlas support mean a separate Atlas product?
 

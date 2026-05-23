@@ -53,7 +53,8 @@
           .then(() =>
             exporter.createVisibleConversationExport({
               document: root.document,
-              sourceUrl: root.location.href
+              sourceUrl: root.location.href,
+              format: message.format
             })
           )
           .then((exportResult) => createStoredExport(exportResult, traceContext))
