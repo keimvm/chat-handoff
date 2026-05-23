@@ -101,15 +101,17 @@
       return;
     }
 
-    let exportId = null;
     setActionsBusy(true);
     setStatus("checking", "Copying Markdown...", "");
 
     try {
-      const exportResult = await createVisibleExport("copy-visible-export", "copy");
-      exportId = exportResult.exportId;
-      const markdown = await readVisibleExport(exportId);
-      await copyMarkdownToClipboard(markdown);
+      const exportResult = await runVisibleMarkdownLifecycle({
+        stage: "copy-visible-export",
+        format: "copy",
+        deliver({ markdown }) {
+          return copyMarkdownToClipboard(markdown);
+        }
+      });
       hideTrace();
       showActions();
       setStatus("ready", "Markdown copied", exportResult.filename);
@@ -124,7 +126,6 @@
         showActions();
       }
     } finally {
-      await clearVisibleExport(exportId);
       setActionsBusy(false);
     }
   }
@@ -139,17 +140,19 @@
       return;
     }
 
-    let exportId = null;
     setActionsBusy(true);
     setStatus("checking", "Preparing download...", "");
 
     try {
-      const exportResult = await createVisibleExport("download-visible-export", "download");
-      exportId = exportResult.exportId;
-      const markdown = await readVisibleExport(exportId);
-      startDownload({
-        filename: exportResult.filename,
-        markdown
+      const exportResult = await runVisibleMarkdownLifecycle({
+        stage: "download-visible-export",
+        format: "download",
+        deliver({ filename, markdown }) {
+          startDownload({
+            filename,
+            markdown
+          });
+        }
       });
       hideTrace();
       showActions();
@@ -161,8 +164,24 @@
         stage: "download-visible-export"
       }));
     } finally {
-      await clearVisibleExport(exportId);
       setActionsBusy(false);
+    }
+  }
+
+  async function runVisibleMarkdownLifecycle(options) {
+    let exportId = null;
+
+    try {
+      const exportResult = await createVisibleExport(options.stage, options.format);
+      exportId = exportResult.exportId;
+      const markdown = await readVisibleExport(exportId);
+      await options.deliver({
+        filename: exportResult.filename,
+        markdown
+      });
+      return exportResult;
+    } finally {
+      await clearVisibleExport(exportId);
     }
   }
 

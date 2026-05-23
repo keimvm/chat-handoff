@@ -201,6 +201,15 @@ function createPopupHarness(options) {
           }
 
           if (message.type === "CHATGPT_HANDOFF_READ_VISIBLE_EXPORT_CHUNK") {
+            if (options.readChunkFailure) {
+              callback(root.ChatGptHandoffTraceContext.createFailureResult({
+                reason: "Conversation Export is unavailable",
+                nextAction: "Reload the ChatGPT page and try again.",
+                stage: "read-visible-export-chunk"
+              }));
+              return;
+            }
+
             const nextOffset = Math.min(message.offset + message.chunkSize, markdown.length);
             callback({
               ok: true,
@@ -449,4 +458,25 @@ test("falls back to background-managed offscreen clipboard when popup clipboard 
   );
   assert.deepEqual(popup.clearedExportIds, ["visible-export-1"]);
   assert.equal(popup.elements.get("statusLabel").textContent, "Markdown copied");
+});
+
+test("clears a created Conversation Export when chunk reading fails before delivery", async () => {
+  const popup = createPopupHarness({
+    markdown: "# Export\n\nUnreadable",
+    readChunkFailure: true
+  });
+
+  popup.elements.get("downloadButton").click();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(popup.sentMessages.map((message) => message.type), [
+    "CHATGPT_HANDOFF_CHECK_TARGET",
+    "CHATGPT_HANDOFF_CREATE_VISIBLE_EXPORT",
+    "CHATGPT_HANDOFF_READ_VISIBLE_EXPORT_CHUNK",
+    "CHATGPT_HANDOFF_CLEAR_VISIBLE_EXPORT"
+  ]);
+  assert.deepEqual(popup.clearedExportIds, ["visible-export-1"]);
+  assert.equal(popup.downloads.length, 0);
+  assert.equal(popup.elements.get("statusLabel").textContent, "Conversation Export is unavailable");
+  assert.equal(popup.elements.get("traceStage").textContent, "read-visible-export-chunk");
 });
