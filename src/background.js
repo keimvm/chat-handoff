@@ -1,18 +1,44 @@
 (function initializeBackground(root) {
   const copyMarkdownOffscreenMessageType = "CHATGPT_HANDOFF_COPY_MARKDOWN_OFFSCREEN";
+  const injectContentScriptsMessageType = "CHATGPT_HANDOFF_INJECT_CONTENT_SCRIPTS";
   const writeOffscreenClipboardMessageType = "CHATGPT_HANDOFF_WRITE_OFFSCREEN_CLIPBOARD";
   const offscreenDocumentPath = "offscreen/offscreen.html";
+  const contentScriptFiles = [
+    "src/trace-context.js",
+    "src/target-conversation.js",
+    "src/conversation-export.js",
+    "src/visible-conversation-extractor.js",
+    "src/visible-conversation-exporter.js",
+    "src/content-script.js"
+  ];
 
   root.chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    if (!message || message.type !== copyMarkdownOffscreenMessageType) {
+    if (!message) {
       return false;
     }
 
-    copyMarkdownOffscreen(message.markdown).then(
-      () => sendResponse({ ok: true }),
-      () => sendResponse({ ok: false })
-    );
-    return true;
+    if (message.type === copyMarkdownOffscreenMessageType) {
+      copyMarkdownOffscreen(message.markdown).then(
+        () => sendResponse({ ok: true }),
+        () => sendResponse({ ok: false })
+      );
+      return true;
+    }
+
+    if (message.type === injectContentScriptsMessageType) {
+      injectContentScripts(message.tabId).then(
+        () => sendResponse({ ok: true }),
+        (error) => sendResponse({
+          ok: false,
+          reason: "ChatGPT Atlas is not supported",
+          nextAction: createUnsupportedAtlasAction(error),
+          stage: "atlas-content-script-unsupported"
+        })
+      );
+      return true;
+    }
+
+    return false;
   });
 
   async function copyMarkdownOffscreen(markdown) {
@@ -52,5 +78,54 @@
         reject(new Error("Offscreen clipboard write failed"));
       });
     });
+  }
+
+  async function injectContentScripts(tabId) {
+    if (!root.chrome.scripting || typeof root.chrome.scripting.executeScript !== "function") {
+      throw new Error("Scripting API is unavailable");
+    }
+
+    try {
+      await injectContentScriptFiles(tabId, false);
+      return;
+    } catch (mainFrameError) {
+      try {
+        await injectContentScriptFiles(tabId, true);
+        return;
+      } catch (allFramesError) {
+        throw new Error(
+          [
+            "main frame: " + formatErrorMessage(mainFrameError),
+            "all frames: " + formatErrorMessage(allFramesError)
+          ].join("; ")
+        );
+      }
+    }
+  }
+
+  async function injectContentScriptFiles(tabId, allFrames) {
+    for (const file of contentScriptFiles) {
+      try {
+        await root.chrome.scripting.executeScript({
+          target: allFrames ? { tabId, allFrames: true } : { tabId },
+          files: [file]
+        });
+      } catch (error) {
+        throw new Error(`${file}: ${error && error.message ? error.message : String(error)}`);
+      }
+    }
+  }
+
+  function createUnsupportedAtlasAction(error) {
+    const message = formatErrorMessage(error);
+    if (!message) {
+      return "Use Chrome or Edge for Conversation Export.";
+    }
+
+    return `Use Chrome or Edge for Conversation Export. Atlas reported: ${message}`;
+  }
+
+  function formatErrorMessage(error) {
+    return String(error && error.message ? error.message : error || "").trim();
   }
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -11,9 +11,10 @@ function plain(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-function createBackgroundHarness() {
+function createBackgroundHarness(options = {}) {
   const listeners = [];
   const createdDocuments = [];
+  const injectedScripts = [];
   const runtimeMessages = [];
   const contextQueries = [];
 
@@ -23,6 +24,36 @@ function createBackgroundHarness() {
         createDocument(options) {
           createdDocuments.push(options);
           return Promise.resolve();
+        }
+      },
+      scripting: {
+        executeScript(injection) {
+          injectedScripts.push(injection);
+          if (
+            options.mainFrameInjectionError &&
+            injection.files &&
+            !injection.target.allFrames
+          ) {
+            return Promise.reject(options.mainFrameInjectionError);
+          }
+
+          if (
+            options.allFramesInjectionError &&
+            injection.files &&
+            injection.target.allFrames
+          ) {
+            return Promise.reject(options.allFramesInjectionError);
+          }
+
+          if (options.fileInjectionError) {
+            return Promise.reject(options.fileInjectionError);
+          }
+
+          if (options.injectionError) {
+            return Promise.reject(options.injectionError);
+          }
+
+          return Promise.resolve([{ frameId: 0 }]);
         }
       },
       runtime: {
@@ -52,6 +83,7 @@ function createBackgroundHarness() {
   return {
     contextQueries,
     createdDocuments,
+    injectedScripts,
     listeners,
     runtimeMessages
   };
@@ -92,4 +124,85 @@ test("copies Markdown through a background-managed offscreen document", async ()
       markdown: "# Export\n\nCopied through offscreen"
     }
   ]);
+});
+
+test("injects target checker content scripts from the background worker", async () => {
+  const background = createBackgroundHarness();
+  const responses = [];
+
+  const keepsMessageChannelOpen = background.listeners[0](
+    {
+      type: "CHATGPT_HANDOFF_INJECT_CONTENT_SCRIPTS",
+      tabId: 42
+    },
+    {},
+    (response) => responses.push(response)
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(keepsMessageChannelOpen, true);
+  assert.deepEqual(plain(responses), [{ ok: true }]);
+  assert.deepEqual(plain(background.injectedScripts), [
+    { target: { tabId: 42 }, files: ["src/trace-context.js"] },
+    { target: { tabId: 42 }, files: ["src/target-conversation.js"] },
+    { target: { tabId: 42 }, files: ["src/conversation-export.js"] },
+    { target: { tabId: 42 }, files: ["src/visible-conversation-extractor.js"] },
+    { target: { tabId: 42 }, files: ["src/visible-conversation-exporter.js"] },
+    { target: { tabId: 42 }, files: ["src/content-script.js"] }
+  ]);
+});
+
+test("falls back to all frames when main frame script injection fails", async () => {
+  const background = createBackgroundHarness({
+    mainFrameInjectionError: new Error("No frame with id 0")
+  });
+  const responses = [];
+
+  const keepsMessageChannelOpen = background.listeners[0](
+    {
+      type: "CHATGPT_HANDOFF_INJECT_CONTENT_SCRIPTS",
+      tabId: 42
+    },
+    {},
+    (response) => responses.push(response)
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(keepsMessageChannelOpen, true);
+  assert.deepEqual(plain(responses), [{ ok: true }]);
+  assert.deepEqual(plain(background.injectedScripts), [
+    { target: { tabId: 42 }, files: ["src/trace-context.js"] },
+    { target: { tabId: 42, allFrames: true }, files: ["src/trace-context.js"] },
+    { target: { tabId: 42, allFrames: true }, files: ["src/target-conversation.js"] },
+    { target: { tabId: 42, allFrames: true }, files: ["src/conversation-export.js"] },
+    { target: { tabId: 42, allFrames: true }, files: ["src/visible-conversation-extractor.js"] },
+    { target: { tabId: 42, allFrames: true }, files: ["src/visible-conversation-exporter.js"] },
+    { target: { tabId: 42, allFrames: true }, files: ["src/content-script.js"] }
+  ]);
+});
+
+test("reports Atlas as unsupported when both injection paths fail", async () => {
+  const background = createBackgroundHarness({
+    mainFrameInjectionError: new Error("Unknown error."),
+    allFramesInjectionError: new Error("Unknown error.")
+  });
+  const responses = [];
+
+  const keepsMessageChannelOpen = background.listeners[0](
+    {
+      type: "CHATGPT_HANDOFF_INJECT_CONTENT_SCRIPTS",
+      tabId: 42
+    },
+    {},
+    (response) => responses.push(response)
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(keepsMessageChannelOpen, true);
+  assert.equal(responses[0].ok, false);
+  assert.equal(responses[0].reason, "ChatGPT Atlas is not supported");
+  assert.equal(responses[0].stage, "atlas-content-script-unsupported");
+  assert.match(responses[0].nextAction, /Use Chrome or Edge/);
+  assert.match(responses[0].nextAction, /main frame:/);
+  assert.match(responses[0].nextAction, /all frames:/);
 });

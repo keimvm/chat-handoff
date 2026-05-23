@@ -4,6 +4,7 @@
   const readExportChunkMessageType = "CHATGPT_HANDOFF_READ_VISIBLE_EXPORT_CHUNK";
   const clearExportMessageType = "CHATGPT_HANDOFF_CLEAR_VISIBLE_EXPORT";
   const offscreenCopyMessageType = "CHATGPT_HANDOFF_COPY_MARKDOWN_OFFSCREEN";
+  const injectContentScriptsMessageType = "CHATGPT_HANDOFF_INJECT_CONTENT_SCRIPTS";
   const exportChunkSize = 16384;
   let activeTabId = null;
 
@@ -40,20 +41,24 @@
       }
 
       activeTabId = tab.id;
-      root.chrome.tabs.sendMessage(tab.id, { type: checkTargetMessageType }, (response) => {
-        const runtimeError = root.chrome.runtime.lastError;
-        if (runtimeError) {
-          showFailure({
-            reason: "Target checker is unavailable",
-            nextAction: "Reload the ChatGPT page and try again.",
-            stage: "message-target-conversation"
-          });
-          return;
-        }
-
-        renderResult(response);
-      });
+      checkTargetConversation(tab.id);
     });
+  }
+
+  async function checkTargetConversation(tabId) {
+    try {
+      renderResult(await sendMessageToTab(tabId, { type: checkTargetMessageType }, "message-target-conversation"));
+    } catch (initialError) {
+      try {
+        await injectContentScripts(tabId);
+        renderResult(
+          await sendMessageToTab(tabId, { type: checkTargetMessageType }, "retry-message-target-conversation")
+        );
+      } catch (recoveryError) {
+        activeTabId = null;
+        showFailureResult(normalizeFailure(recoveryError, initialError));
+      }
+    }
   }
 
   function renderResult(result) {
@@ -63,6 +68,8 @@
       setStatus("ready", "Target Conversation ready", "This page can be used by the next export action.");
       return;
     }
+
+    activeTabId = null;
 
     if (result && result.traceContext) {
       hideActions();
@@ -237,8 +244,12 @@
   }
 
   function sendMessageToActiveTab(message, stage) {
+    return sendMessageToTab(activeTabId, message, stage);
+  }
+
+  function sendMessageToTab(tabId, message, stage) {
     return new Promise((resolve, reject) => {
-      root.chrome.tabs.sendMessage(activeTabId, message, (response) => {
+      root.chrome.tabs.sendMessage(tabId, message, (response) => {
         const runtimeError = root.chrome.runtime.lastError;
         if (runtimeError) {
           reject(root.ChatGptHandoffTraceContext.createFailureResult({
@@ -250,6 +261,27 @@
         }
 
         resolve(response);
+      });
+    });
+  }
+
+  function injectContentScripts(tabId) {
+    return new Promise((resolve, reject) => {
+      root.chrome.runtime.sendMessage({
+        type: injectContentScriptsMessageType,
+        tabId
+      }, (response) => {
+        const runtimeError = root.chrome.runtime.lastError;
+        if (!runtimeError && response && response.ok) {
+          resolve();
+          return;
+        }
+
+        reject(root.ChatGptHandoffTraceContext.createFailureResult({
+          reason: response && response.reason || "Target checker injection failed",
+          nextAction: response && response.nextAction || "Reload the extension and the ChatGPT page, then try again.",
+          stage: response && response.stage || "inject-content-scripts"
+        }));
       });
     });
   }
