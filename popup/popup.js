@@ -1,9 +1,13 @@
 (function initializePopup(root) {
   const checkTargetMessageType = "CHATGPT_HANDOFF_CHECK_TARGET";
   const createExportMessageType = "CHATGPT_HANDOFF_CREATE_VISIBLE_EXPORT";
+  const readExportChunkMessageType = "CHATGPT_HANDOFF_READ_VISIBLE_EXPORT_CHUNK";
+  const clearExportMessageType = "CHATGPT_HANDOFF_CLEAR_VISIBLE_EXPORT";
+  const exportChunkSize = 16384;
   let activeTabId = null;
 
   document.addEventListener("DOMContentLoaded", () => {
+    document.getElementById("copyButton").addEventListener("click", copyMarkdown);
     document.getElementById("downloadButton").addEventListener("click", downloadMarkdown);
     checkCurrentTarget();
   });
@@ -75,12 +79,44 @@
 
   function showFailure(options) {
     hideActions();
-    const failure = root.ChatGptHandoffTraceContext.createFailureResult(options);
-    setStatus("failed", failure.reason, failure.nextAction);
-    showTrace(failure.traceContext);
+    showFailureResult(root.ChatGptHandoffTraceContext.createFailureResult(options));
   }
 
-  function downloadMarkdown() {
+  async function copyMarkdown() {
+    if (!activeTabId) {
+      showFailure({
+        reason: "No Target Conversation is available",
+        nextAction: "Open an ordinary ChatGPT conversation page and try again.",
+        stage: "copy-visible-export"
+      });
+      return;
+    }
+
+    let exportId = null;
+    setActionsBusy(true);
+    setStatus("checking", "Copying Markdown...", "");
+
+    try {
+      const exportResult = await createVisibleExport("copy-visible-export");
+      exportId = exportResult.exportId;
+      const markdown = await readVisibleExport(exportId);
+      await root.navigator.clipboard.writeText(markdown);
+      hideTrace();
+      showActions();
+      setStatus("ready", "Markdown copied", exportResult.filename);
+    } catch (failure) {
+      showFailureResult(normalizeFailure(failure, {
+        reason: "Copy Markdown failed",
+        nextAction: "Try Download .md or reload the ChatGPT page and try again.",
+        stage: "copy-visible-export"
+      }));
+    } finally {
+      await clearVisibleExport(exportId);
+      setActionsBusy(false);
+    }
+  }
+
+  async function downloadMarkdown() {
     if (!activeTabId) {
       showFailure({
         reason: "No Target Conversation is available",
@@ -90,32 +126,111 @@
       return;
     }
 
-    setDownloadBusy(true);
+    let exportId = null;
+    setActionsBusy(true);
     setStatus("checking", "Preparing download...", "");
 
-    root.chrome.tabs.sendMessage(activeTabId, { type: createExportMessageType }, (response) => {
-      const runtimeError = root.chrome.runtime.lastError;
-      setDownloadBusy(false);
-
-      if (runtimeError) {
-        showFailure({
-          reason: "Conversation Export is unavailable",
-          nextAction: "Reload the ChatGPT page and try again.",
-          stage: "download-visible-export"
-        });
-        return;
-      }
-
-      if (!response || !response.ok) {
-        renderResult(response);
-        return;
-      }
-
-      startDownload(response);
+    try {
+      const exportResult = await createVisibleExport("download-visible-export");
+      exportId = exportResult.exportId;
+      const markdown = await readVisibleExport(exportId);
+      startDownload({
+        filename: exportResult.filename,
+        markdown
+      });
       hideTrace();
       showActions();
-      setStatus("ready", "Download started", response.filename);
+      setStatus("ready", "Download started", exportResult.filename);
+    } catch (failure) {
+      showFailureResult(normalizeFailure(failure, {
+        reason: "Conversation Export is unavailable",
+        nextAction: "Reload the ChatGPT page and try again.",
+        stage: "download-visible-export"
+      }));
+    } finally {
+      await clearVisibleExport(exportId);
+      setActionsBusy(false);
+    }
+  }
+
+  async function createVisibleExport(stage) {
+    const response = await sendMessageToActiveTab({ type: createExportMessageType }, stage);
+    if (!response || !response.ok) {
+      throw response;
+    }
+    return response;
+  }
+
+  async function readVisibleExport(exportId) {
+    let markdown = "";
+    let offset = 0;
+
+    while (true) {
+      const response = await sendMessageToActiveTab({
+        type: readExportChunkMessageType,
+        exportId,
+        offset,
+        chunkSize: exportChunkSize
+      }, "read-visible-export-chunk");
+
+      if (!response || !response.ok) {
+        throw response;
+      }
+
+      markdown += response.chunk || "";
+      offset = response.nextOffset;
+
+      if (response.done) {
+        return markdown;
+      }
+    }
+  }
+
+  async function clearVisibleExport(exportId) {
+    if (!exportId) {
+      return;
+    }
+
+    try {
+      await sendMessageToActiveTab({
+        type: clearExportMessageType,
+        exportId
+      }, "clear-visible-export");
+    } catch (_error) {
+      // Nothing user-actionable remains after copy/download has already finished or failed.
+    }
+  }
+
+  function sendMessageToActiveTab(message, stage) {
+    return new Promise((resolve, reject) => {
+      root.chrome.tabs.sendMessage(activeTabId, message, (response) => {
+        const runtimeError = root.chrome.runtime.lastError;
+        if (runtimeError) {
+          reject(root.ChatGptHandoffTraceContext.createFailureResult({
+            reason: "Conversation Export is unavailable",
+            nextAction: "Reload the ChatGPT page and try again.",
+            stage
+          }));
+          return;
+        }
+
+        resolve(response);
+      });
     });
+  }
+
+  function normalizeFailure(failure, fallback) {
+    if (failure && failure.traceContext) {
+      return failure;
+    }
+
+    return root.ChatGptHandoffTraceContext.createFailureResult(fallback);
+  }
+
+  function showFailureResult(failure) {
+    hideActions();
+    setStatus(failure.status || "failed", failure.reason, failure.nextAction);
+    showTrace(failure.traceContext);
   }
 
   function startDownload(exportResult) {
@@ -154,7 +269,8 @@
     document.getElementById("actionsPanel").hidden = true;
   }
 
-  function setDownloadBusy(isBusy) {
+  function setActionsBusy(isBusy) {
+    document.getElementById("copyButton").disabled = isBusy;
     document.getElementById("downloadButton").disabled = isBusy;
   }
 

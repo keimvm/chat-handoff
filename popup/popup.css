@@ -60,6 +60,7 @@ h1 {
 
 .actions-panel {
   display: grid;
+  gap: 8px;
 }
 
 button {
