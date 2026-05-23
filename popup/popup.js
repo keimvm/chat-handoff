@@ -1,12 +1,7 @@
 (function initializePopup(root) {
-  const checkTargetMessageType = "CHATGPT_HANDOFF_CHECK_TARGET";
-  const createExportMessageType = "CHATGPT_HANDOFF_CREATE_VISIBLE_EXPORT";
-  const readExportChunkMessageType = "CHATGPT_HANDOFF_READ_VISIBLE_EXPORT_CHUNK";
-  const clearExportMessageType = "CHATGPT_HANDOFF_CLEAR_VISIBLE_EXPORT";
-  const offscreenCopyMessageType = "CHATGPT_HANDOFF_COPY_MARKDOWN_OFFSCREEN";
-  const injectContentScriptsMessageType = "CHATGPT_HANDOFF_INJECT_CONTENT_SCRIPTS";
+  const messageContract = root.ChatGptHandoffMessageContract;
+  const stages = messageContract.stages;
   const openConversationAction = "Open a ChatGPT conversation page with visible messages.";
-  const exportChunkSize = 16384;
   let activeTabId = null;
 
   document.addEventListener("DOMContentLoaded", () => {
@@ -26,7 +21,7 @@
         showFailure({
           reason: "No active tab found",
           nextAction: openConversationAction,
-          stage: "query-active-tab"
+          stage: stages.queryActiveTab
         });
         return;
       }
@@ -36,7 +31,7 @@
         showFailure({
           reason: "Unsupported page",
           nextAction: openConversationAction,
-          stage: "detect-target-conversation"
+          stage: stages.detectTargetConversation
         });
         return;
       }
@@ -48,12 +43,20 @@
 
   async function checkTargetConversation(tabId) {
     try {
-      renderResult(await sendMessageToTab(tabId, { type: checkTargetMessageType }, "message-target-conversation"));
+      renderResult(await sendMessageToTab(
+        tabId,
+        messageContract.createCheckTargetMessage(),
+        stages.messageTargetConversation
+      ));
     } catch (initialError) {
       try {
         await injectContentScripts(tabId);
         renderResult(
-          await sendMessageToTab(tabId, { type: checkTargetMessageType }, "retry-message-target-conversation")
+          await sendMessageToTab(
+            tabId,
+            messageContract.createCheckTargetMessage(),
+            stages.retryMessageTargetConversation
+          )
         );
       } catch (recoveryError) {
         activeTabId = null;
@@ -82,7 +85,7 @@
     showFailure({
       reason: "Target check failed",
       nextAction: "Reload the ChatGPT page and try again.",
-      stage: "message-target-conversation"
+      stage: stages.messageTargetConversation
     });
   }
 
@@ -96,7 +99,7 @@
       showFailure({
         reason: "No Target Conversation is available",
         nextAction: openConversationAction,
-        stage: "copy-visible-export"
+        stage: stages.copyVisibleExport
       });
       return;
     }
@@ -106,7 +109,7 @@
 
     try {
       const exportResult = await runVisibleMarkdownLifecycle({
-        stage: "copy-visible-export",
+        stage: stages.copyVisibleExport,
         format: "copy",
         deliver({ markdown }) {
           return copyMarkdownToClipboard(markdown);
@@ -119,10 +122,10 @@
       const normalizedFailure = normalizeFailure(failure, {
         reason: "Copy Markdown failed",
         nextAction: "Try Download .md or reload the ChatGPT page and try again.",
-        stage: "copy-visible-export"
+        stage: stages.copyVisibleExport
       });
       showFailureResult(normalizedFailure);
-      if (normalizedFailure.traceContext && normalizedFailure.traceContext.stage === "copy-markdown-clipboard") {
+      if (normalizedFailure.traceContext && normalizedFailure.traceContext.stage === stages.copyMarkdownClipboard) {
         showActions();
       }
     } finally {
@@ -135,7 +138,7 @@
       showFailure({
         reason: "No Target Conversation is available",
         nextAction: openConversationAction,
-        stage: "download-visible-export"
+        stage: stages.downloadVisibleExport
       });
       return;
     }
@@ -145,7 +148,7 @@
 
     try {
       const exportResult = await runVisibleMarkdownLifecycle({
-        stage: "download-visible-export",
+        stage: stages.downloadVisibleExport,
         format: "download",
         deliver({ filename, markdown }) {
           startDownload({
@@ -161,7 +164,7 @@
       showFailureResult(normalizeFailure(failure, {
         reason: "Conversation Export is unavailable",
         nextAction: "Reload the ChatGPT page and try again.",
-        stage: "download-visible-export"
+        stage: stages.downloadVisibleExport
       }));
     } finally {
       setActionsBusy(false);
@@ -186,10 +189,9 @@
   }
 
   async function createVisibleExport(stage, format) {
-    const response = await sendMessageToActiveTab({
-      type: createExportMessageType,
+    const response = await sendMessageToActiveTab(messageContract.createVisibleExportMessage({
       format
-    }, stage);
+    }), stage);
     if (!response || !response.ok) {
       throw response;
     }
@@ -201,12 +203,11 @@
     let offset = 0;
 
     while (true) {
-      const response = await sendMessageToActiveTab({
-        type: readExportChunkMessageType,
+      const response = await sendMessageToActiveTab(messageContract.createReadVisibleExportChunkMessage({
         exportId,
         offset,
-        chunkSize: exportChunkSize
-      }, "read-visible-export-chunk");
+        chunkSize: messageContract.exportChunkSize
+      }), stages.readVisibleExportChunk);
 
       if (!response || !response.ok) {
         throw response;
@@ -227,10 +228,9 @@
     }
 
     try {
-      await sendMessageToActiveTab({
-        type: clearExportMessageType,
+      await sendMessageToActiveTab(messageContract.createClearVisibleExportMessage({
         exportId
-      }, "clear-visible-export");
+      }), stages.clearVisibleExport);
     } catch (_error) {
       // Nothing user-actionable remains after copy/download has already finished or failed.
     }
@@ -247,16 +247,15 @@
 
   function copyMarkdownOffscreen(markdown) {
     return new Promise((resolve, reject) => {
-      root.chrome.runtime.sendMessage({
-        type: offscreenCopyMessageType,
+      root.chrome.runtime.sendMessage(messageContract.createCopyMarkdownOffscreenMessage({
         markdown
-      }, (response) => {
+      }), (response) => {
         const runtimeError = root.chrome.runtime.lastError;
         if (runtimeError || !response || !response.ok) {
           reject(root.ChatGptHandoffTraceContext.createFailureResult({
             reason: "Copy Markdown failed",
             nextAction: "Download .md to save this Conversation Export, or reload the ChatGPT page and try again.",
-            stage: "copy-markdown-clipboard"
+            stage: stages.copyMarkdownClipboard
           }));
           return;
         }
@@ -290,10 +289,9 @@
 
   function injectContentScripts(tabId) {
     return new Promise((resolve, reject) => {
-      root.chrome.runtime.sendMessage({
-        type: injectContentScriptsMessageType,
+      root.chrome.runtime.sendMessage(messageContract.createInjectContentScriptsMessage({
         tabId
-      }, (response) => {
+      }), (response) => {
         const runtimeError = root.chrome.runtime.lastError;
         if (!runtimeError && response && response.ok) {
           resolve();
@@ -303,7 +301,7 @@
         reject(root.ChatGptHandoffTraceContext.createFailureResult({
           reason: response && response.reason || "Target checker injection failed",
           nextAction: response && response.nextAction || "Reload the extension and the ChatGPT page, then try again.",
-          stage: response && response.stage || "inject-content-scripts"
+          stage: response && response.stage || stages.injectContentScripts
         }));
       });
     });

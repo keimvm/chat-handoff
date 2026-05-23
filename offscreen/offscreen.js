@@ -1,8 +1,8 @@
 (function initializeOffscreenClipboard(root) {
-  const writeOffscreenClipboardMessageType = "CHATGPT_HANDOFF_WRITE_OFFSCREEN_CLIPBOARD";
+  const messageContract = root.ChatGptHandoffMessageContract;
 
   root.chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    if (!message || message.type !== writeOffscreenClipboardMessageType) {
+    if (!message || messageContract.getMessageRoute(message) !== "offscreen") {
       return false;
     }
 

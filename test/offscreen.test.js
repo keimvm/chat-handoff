@@ -12,6 +12,7 @@ function createOffscreenHarness(options = {}) {
   let clipboardText = null;
 
   const root = {
+    ChatGptHandoffMessageContract: require("../src/message-contract.js"),
     chrome: {
       runtime: {
         onMessage: {

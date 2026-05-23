@@ -142,6 +142,7 @@ function createPopupHarness(options) {
             }
 
             injectedScriptFiles.push(
+              "src/message-contract.js",
               "src/trace-context.js",
               "src/target-conversation.js",
               "src/conversation-export.js",
@@ -229,7 +230,8 @@ function createPopupHarness(options) {
         }
       }
     },
-    ChatGptHandoffTraceContext: require("../src/trace-context.js")
+    ChatGptHandoffTraceContext: require("../src/trace-context.js"),
+    ChatGptHandoffMessageContract: require("../src/message-contract.js")
   };
 
   vm.createContext(root);
@@ -321,6 +323,7 @@ test("injects content scripts and retries the target check when Atlas did not lo
     "CHATGPT_HANDOFF_CHECK_TARGET"
   ]);
   assert.deepEqual(popup.injectedScriptFiles, [
+    "src/message-contract.js",
     "src/trace-context.js",
     "src/target-conversation.js",
     "src/conversation-export.js",
@@ -399,6 +402,7 @@ test("reports the retry message stage when injected target checker still cannot 
     "CHATGPT_HANDOFF_CHECK_TARGET"
   ]);
   assert.deepEqual(popup.injectedScriptFiles, [
+    "src/message-contract.js",
     "src/trace-context.js",
     "src/target-conversation.js",
     "src/conversation-export.js",

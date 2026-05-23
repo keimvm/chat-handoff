@@ -19,6 +19,7 @@ function createBackgroundHarness(options = {}) {
   const contextQueries = [];
 
   const root = {
+    ChatGptHandoffMessageContract: require("../src/message-contract.js"),
     chrome: {
       offscreen: {
         createDocument(options) {
@@ -143,6 +144,7 @@ test("injects target checker content scripts from the background worker", async 
   assert.equal(keepsMessageChannelOpen, true);
   assert.deepEqual(plain(responses), [{ ok: true }]);
   assert.deepEqual(plain(background.injectedScripts), [
+    { target: { tabId: 42 }, files: ["src/message-contract.js"] },
     { target: { tabId: 42 }, files: ["src/trace-context.js"] },
     { target: { tabId: 42 }, files: ["src/target-conversation.js"] },
     { target: { tabId: 42 }, files: ["src/conversation-export.js"] },
@@ -171,7 +173,8 @@ test("falls back to all frames when main frame script injection fails", async ()
   assert.equal(keepsMessageChannelOpen, true);
   assert.deepEqual(plain(responses), [{ ok: true }]);
   assert.deepEqual(plain(background.injectedScripts), [
-    { target: { tabId: 42 }, files: ["src/trace-context.js"] },
+    { target: { tabId: 42 }, files: ["src/message-contract.js"] },
+    { target: { tabId: 42, allFrames: true }, files: ["src/message-contract.js"] },
     { target: { tabId: 42, allFrames: true }, files: ["src/trace-context.js"] },
     { target: { tabId: 42, allFrames: true }, files: ["src/target-conversation.js"] },
     { target: { tabId: 42, allFrames: true }, files: ["src/conversation-export.js"] },
