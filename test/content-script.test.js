@@ -28,7 +28,11 @@ function loadContentScript(options = {}) {
     },
     ChatGptHandoffTraceContext: require("../src/trace-context.js"),
     ChatGptHandoffVisibleConversationExporter: {
-      createVisibleConversationExport() {
+      createVisibleConversationExport(input) {
+        if (options.onCreateVisibleConversationExport) {
+          options.onCreateVisibleConversationExport(input);
+        }
+
         if (options.createVisibleConversationExport) {
           return options.createVisibleConversationExport();
         }
@@ -110,6 +114,23 @@ test("transfers a visible Conversation Export through create, chunk read, and cl
   });
   assert.equal(afterClear.ok, false);
   assert.equal(afterClear.traceContext.stage, "read-visible-export-chunk");
+});
+
+test("passes the requested Markdown format to the visible exporter", async () => {
+  let requestedFormat = null;
+  const contentScript = loadContentScript({
+    onCreateVisibleConversationExport(input) {
+      requestedFormat = input.format;
+    }
+  });
+
+  const created = await contentScript.sendAsync({
+    type: "CHATGPT_HANDOFF_CREATE_VISIBLE_EXPORT",
+    format: "copy"
+  });
+
+  assert.equal(created.ok, true);
+  assert.equal(requestedFormat, "copy");
 });
 
 test("stores a visible Conversation Export created asynchronously", async () => {

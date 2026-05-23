@@ -60,6 +60,7 @@ function createPopupHarness(options) {
   const sentMessages = [];
   const runtimeMessages = [];
   const clearedExportIds = [];
+  const downloads = [];
   const injectedScriptFiles = [];
   let clipboardText = null;
   let offscreenClipboardText = null;
@@ -92,8 +93,17 @@ function createPopupHarness(options) {
       body: {
         append() {}
       },
-      createElement() {
-        return createElement("anchor");
+      createElement(tagName) {
+        const element = createElement(tagName || "element");
+        if (tagName === "a") {
+          element.click = () => {
+            downloads.push({
+              href: element.href,
+              download: element.download
+            });
+          };
+        }
+        return element;
       },
       getElementById(id) {
         return elements.get(id) || null;
@@ -223,6 +233,7 @@ function createPopupHarness(options) {
     runtimeMessages,
     injectedScriptFiles,
     clearedExportIds,
+    downloads,
     get clipboardText() {
       return clipboardText;
     },
@@ -255,8 +266,36 @@ test("copies a Target Conversation through chunked transport and clears the expo
     ]
   );
   assert.equal(popup.sentMessages[1].markdown, undefined);
+  assert.equal(popup.sentMessages[1].format, "copy");
   assert.deepEqual(popup.clearedExportIds, ["visible-export-1"]);
   assert.equal(popup.elements.get("statusLabel").textContent, "Markdown copied");
+});
+
+test("downloads a Conversation Export with download format through chunked transport", async () => {
+  const markdown = "# ChatGPT Conversation Export\n\n## Conversation\n\n### User\n\nSave this";
+  const popup = createPopupHarness({ markdown });
+
+  popup.elements.get("downloadButton").click();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(
+    popup.sentMessages.map((message) => message.type),
+    [
+      "CHATGPT_HANDOFF_CHECK_TARGET",
+      "CHATGPT_HANDOFF_CREATE_VISIBLE_EXPORT",
+      "CHATGPT_HANDOFF_READ_VISIBLE_EXPORT_CHUNK",
+      "CHATGPT_HANDOFF_CLEAR_VISIBLE_EXPORT"
+    ]
+  );
+  assert.equal(popup.sentMessages[1].format, "download");
+  assert.deepEqual(popup.clearedExportIds, ["visible-export-1"]);
+  assert.deepEqual(popup.downloads, [
+    {
+      href: "blob:download",
+      download: "chatgpt-conversation.md"
+    }
+  ]);
+  assert.equal(popup.elements.get("statusLabel").textContent, "Download started");
 });
 
 test("injects content scripts and retries the target check when Atlas did not load the checker", async () => {
