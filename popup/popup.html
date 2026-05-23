@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ChatGPT Handoff</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <main class="popup-shell" aria-live="polite">
+      <header>
+        <h1>ChatGPT Handoff</h1>
+      </header>
+
+      <section class="status-panel" data-state="checking">
+        <div class="status-label" id="statusLabel">Checking target...</div>
+        <p class="status-detail" id="statusDetail"></p>
+      </section>
+
+      <section class="trace-panel" id="tracePanel" hidden>
+        <div>
+          <span class="field-label">Trace ID</span>
+          <code id="traceId"></code>
+        </div>
+        <div>
+          <span class="field-label">Stage</span>
+          <code id="traceStage"></code>
+        </div>
+      </section>
+    </main>
+
+    <script src="../src/trace-context.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

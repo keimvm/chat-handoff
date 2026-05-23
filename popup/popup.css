@@ -1,0 +1,88 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 14px;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  color: #111827;
+  background: #f8fafc;
+}
+
+.popup-shell {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.status-panel {
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 12px;
+}
+
+.status-panel[data-state="ready"] {
+  border-color: #059669;
+}
+
+.status-panel[data-state="failed"],
+.status-panel[data-state="unsupported"] {
+  border-color: #dc2626;
+}
+
+.status-label {
+  font-weight: 650;
+}
+
+.status-detail {
+  margin: 6px 0 0;
+  color: #4b5563;
+  line-height: 1.35;
+}
+
+.trace-panel {
+  display: grid;
+  gap: 8px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 12px;
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 2px;
+  color: #4b5563;
+  font-size: 12px;
+}
+
+code {
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-color-scheme: dark) {
+  body {
+    color: #f9fafb;
+    background: #111827;
+  }
+
+  .status-panel,
+  .trace-panel {
+    background: #1f2937;
+    border-color: #374151;
+  }
+
+  .status-detail,
+  .field-label {
+    color: #d1d5db;
+  }
+}
