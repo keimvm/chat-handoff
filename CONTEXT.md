@@ -5,8 +5,12 @@ This context defines the language for exporting the content of one ChatGPT conve
 ## Language
 
 **Target Conversation**:
-The one ordinary ChatGPT conversation page currently selected by the user. A Target Conversation has many Conversation Turns and may include Referenced Attachments; shared-link views, project management screens, search results, and browser side panels are outside the term.
+The one ChatGPT conversation page currently selected by the user. A Target Conversation has many Conversation Turns and may include Referenced Attachments; shared-link views, project management screens, search results, and browser side panels are outside the term. A Project Conversation can be a Target Conversation when the selected page is one visible chat rather than the project workspace itself.
 _Avoid_: all chats, chat history, account export
+
+**Project Conversation**:
+One visible ChatGPT chat that belongs to a ChatGPT Project. A Project Conversation is a conversation inside a project workspace, not the project workspace, project files, project instructions, member list, sharing settings, or every chat in the project.
+_Avoid_: project export, project workspace, project folder dump
 
 **Conversation Turn**:
 One visible exchange item in a Target Conversation, authored either by the User or the Assistant. Conversation Turns are ordered as they appear in the conversation; unsent draft text, in-progress Assistant responses, and hidden regenerated alternatives are outside the term.

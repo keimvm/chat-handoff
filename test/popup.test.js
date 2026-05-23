@@ -158,7 +158,7 @@ function createPopupHarness(options) {
       },
       tabs: {
         query(_query, callback) {
-          callback([{ id: 42, url: "https://chatgpt.com/c/abc123" }]);
+          callback([{ id: 42, url: options.tabUrl || "https://chatgpt.com/c/abc123" }]);
         },
         sendMessage(tabId, message, callback) {
           assert.equal(tabId, 42);
@@ -280,6 +280,19 @@ test("injects content scripts and retries the target check when Atlas did not lo
     "src/visible-conversation-exporter.js",
     "src/content-script.js"
   ]);
+  assert.equal(popup.elements.get("statusLabel").textContent, "Target Conversation ready");
+  assert.equal(popup.elements.get("actionsPanel").hidden, false);
+});
+
+test("checks Project Conversation pages instead of rejecting them in the popup preflight", async () => {
+  const popup = createPopupHarness({
+    markdown: "# Export\n\nProject conversation",
+    tabUrl: "https://chatgpt.com/g/g-p-project123/c/abc123"
+  });
+
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(popup.sentMessages.map((message) => message.type), ["CHATGPT_HANDOFF_CHECK_TARGET"]);
   assert.equal(popup.elements.get("statusLabel").textContent, "Target Conversation ready");
   assert.equal(popup.elements.get("actionsPanel").hidden, false);
 });

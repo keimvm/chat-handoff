@@ -5,6 +5,7 @@
   const clearExportMessageType = "CHATGPT_HANDOFF_CLEAR_VISIBLE_EXPORT";
   const offscreenCopyMessageType = "CHATGPT_HANDOFF_COPY_MARKDOWN_OFFSCREEN";
   const injectContentScriptsMessageType = "CHATGPT_HANDOFF_INJECT_CONTENT_SCRIPTS";
+  const openConversationAction = "Open a ChatGPT conversation page with visible messages.";
   const exportChunkSize = 16384;
   let activeTabId = null;
 
@@ -24,7 +25,7 @@
         activeTabId = null;
         showFailure({
           reason: "No active tab found",
-          nextAction: "Open an ordinary ChatGPT conversation page and try again.",
+          nextAction: openConversationAction,
           stage: "query-active-tab"
         });
         return;
@@ -34,7 +35,7 @@
         activeTabId = null;
         showFailure({
           reason: "Unsupported page",
-          nextAction: "Open an ordinary ChatGPT conversation page.",
+          nextAction: openConversationAction,
           stage: "detect-target-conversation"
         });
         return;
@@ -94,7 +95,7 @@
     if (!activeTabId) {
       showFailure({
         reason: "No Target Conversation is available",
-        nextAction: "Open an ordinary ChatGPT conversation page and try again.",
+        nextAction: openConversationAction,
         stage: "copy-visible-export"
       });
       return;
@@ -132,7 +133,7 @@
     if (!activeTabId) {
       showFailure({
         reason: "No Target Conversation is available",
-        nextAction: "Open an ordinary ChatGPT conversation page and try again.",
+        nextAction: openConversationAction,
         stage: "download-visible-export"
       });
       return;
@@ -346,7 +347,8 @@
       const parsedUrl = new URL(url);
       return (
         (parsedUrl.hostname === "chatgpt.com" || parsedUrl.hostname === "chat.openai.com") &&
-        /^\/c\/[^/]+\/?$/.test(parsedUrl.pathname)
+        (/^\/c\/[^/]+\/?$/.test(parsedUrl.pathname) ||
+          /^\/g\/g-p-[^/]+\/c\/[^/]+\/?$/.test(parsedUrl.pathname))
       );
     } catch (_error) {
       return false;
