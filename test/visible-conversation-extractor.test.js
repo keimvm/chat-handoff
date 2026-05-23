@@ -209,3 +209,66 @@ test("extracts visible Referenced Attachment metadata without embedded binary co
     ]
   });
 });
+
+test("excludes hidden regenerated Assistant alternatives from Conversation Turns", () => {
+  const turns = [
+    element("article", { "data-testid": "conversation-turn-1", "data-message-author-role": "user" }, [
+      element("p", {}, [text("Try again.")])
+    ]),
+    element("article", { "data-testid": "conversation-turn-2", "data-message-author-role": "assistant", hidden: "" }, [
+      element("p", {}, [text("Hidden earlier alternative")])
+    ]),
+    element("article", { "data-testid": "conversation-turn-2", "data-message-author-role": "assistant" }, [
+      element("p", {}, [text("Visible active alternative")])
+    ])
+  ];
+
+  const conversation = extractVisibleConversation({
+    document: {
+      querySelectorAll() {
+        return turns;
+      }
+    },
+    sourceUrl: "https://chatgpt.com/c/abc123",
+    exportedAt: "2026-05-23T03:04:05.000Z"
+  });
+
+  assert.deepEqual(conversation.turns, [
+    {
+      role: "user",
+      markdown: "Try again."
+    },
+    {
+      role: "assistant",
+      markdown: "Visible active alternative"
+    }
+  ]);
+});
+
+test("excludes unsent compose-box draft text from Conversation Turns", () => {
+  const turns = [
+    element("article", { "data-testid": "conversation-turn-1", "data-message-author-role": "assistant" }, [
+      element("p", {}, [text("Completed answer")]),
+      element("div", { "data-testid": "prompt-textarea", contenteditable: "true", role: "textbox" }, [
+        text("Unsent draft prompt")
+      ])
+    ])
+  ];
+
+  const conversation = extractVisibleConversation({
+    document: {
+      querySelectorAll() {
+        return turns;
+      }
+    },
+    sourceUrl: "https://chatgpt.com/c/abc123",
+    exportedAt: "2026-05-23T03:04:05.000Z"
+  });
+
+  assert.deepEqual(conversation.turns, [
+    {
+      role: "assistant",
+      markdown: "Completed answer"
+    }
+  ]);
+});

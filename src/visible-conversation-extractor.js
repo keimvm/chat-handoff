@@ -13,6 +13,10 @@
     const turns = [];
 
     for (const turnElement of turnElements) {
+      if (isHiddenElement(turnElement)) {
+        continue;
+      }
+
       const role = getTurnRole(turnElement);
       if (!role) {
         continue;
@@ -185,6 +189,10 @@
   }
 
   function shouldSkipElement(node) {
+    if (isHiddenElement(node)) {
+      return true;
+    }
+
     if (isReferencedAttachmentElement(node)) {
       return true;
     }
@@ -196,7 +204,11 @@
     }
 
     const testId = getAttribute(node, "data-testid");
-    return /copy|feedback|share|model|toolbar|composer/i.test(testId);
+    return (
+      /copy|feedback|share|model|toolbar|composer|prompt-textarea/i.test(testId) ||
+      getAttribute(node, "contenteditable") === "true" ||
+      getAttribute(node, "role") === "textbox"
+    );
   }
 
   function extractReferencedAttachments(node) {
@@ -213,6 +225,9 @@
   function visitElementDescendants(node, callback) {
     for (const child of Array.from(node.children || [])) {
       if (child && child.nodeType === 1) {
+        if (isHiddenElement(child)) {
+          continue;
+        }
         callback(child);
         visitElementDescendants(child, callback);
       }
@@ -308,8 +323,21 @@
     return "";
   }
 
+  function isHiddenElement(node) {
+    return getAttribute(node, "aria-hidden") === "true" || hasAttribute(node, "hidden") || isHiddenByStyle(node);
+  }
+
+  function isHiddenByStyle(node) {
+    const style = getAttribute(node, "style").toLowerCase();
+    return /(?:^|;)\s*display\s*:\s*none\s*(?:;|$)/.test(style) || /(?:^|;)\s*visibility\s*:\s*hidden\s*(?:;|$)/.test(style);
+  }
+
   function getAttribute(node, name) {
     return node && typeof node.getAttribute === "function" ? String(node.getAttribute(name) || "") : "";
+  }
+
+  function hasAttribute(node, name) {
+    return node && typeof node.hasAttribute === "function" ? node.hasAttribute(name) : getAttribute(node, name) !== "";
   }
 
   function collapseInlineWhitespace(value) {

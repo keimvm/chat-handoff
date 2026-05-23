@@ -56,7 +56,7 @@
               sourceUrl: root.location.href
             })
           )
-          .then(createStoredExport)
+          .then((exportResult) => createStoredExport(exportResult, traceContext))
           .then(sendResponse)
           .catch(() => {
             sendResponse(
@@ -95,9 +95,13 @@
     return true;
   });
 
-  function createStoredExport(exportResult) {
+  function createStoredExport(exportResult, traceContext) {
     if (!exportResult || !exportResult.ok) {
-      return exportResult;
+      return traceContext.createFailureResult({
+        reason: exportResult && exportResult.reason,
+        nextAction: exportResult && exportResult.nextAction,
+        stage: exportResult && exportResult.stage || "create-visible-export"
+      });
     }
 
     const markdown = String(exportResult.markdown || "");

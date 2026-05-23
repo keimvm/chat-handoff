@@ -129,3 +129,24 @@ test("stores a visible Conversation Export created asynchronously", async () => 
   assert.equal(created.markdownLength, "async export".length);
   assert.match(created.exportId, /^visible-export-/);
 });
+
+test("returns a user-facing failure when export is blocked by an in-progress Assistant response", async () => {
+  const contentScript = loadContentScript({
+    createVisibleConversationExport: async () => ({
+      ok: false,
+      status: "blocked",
+      reason: "Assistant response is still in progress",
+      nextAction: "Wait for the Assistant response to finish, then export again.",
+      stage: "create-visible-export"
+    })
+  });
+
+  const created = await contentScript.sendAsync({ type: "CHATGPT_HANDOFF_CREATE_VISIBLE_EXPORT" });
+
+  assert.equal(created.ok, false);
+  assert.equal(created.reason, "Assistant response is still in progress");
+  assert.equal(created.nextAction, "Wait for the Assistant response to finish, then export again.");
+  assert.equal(created.traceContext.stage, "create-visible-export");
+  assert.equal(created.exportId, undefined);
+  assert.equal(created.markdownLength, undefined);
+});

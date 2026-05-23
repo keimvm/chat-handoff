@@ -9,6 +9,16 @@
   }
 })(typeof globalThis !== "undefined" ? globalThis : this, function factory(extractor, conversationExport) {
   async function createVisibleConversationExport(input) {
+    if (hasInProgressAssistantResponse(input.document)) {
+      return {
+        ok: false,
+        status: "blocked",
+        reason: "Assistant response is still in progress",
+        nextAction: "Wait for the Assistant response to finish, then export again.",
+        stage: "create-visible-export"
+      };
+    }
+
     const exportedAt = String(input.exportedAt || new Date().toISOString());
     const completeness = await loadOlderConversationTurns(input);
     const conversation = extractor.extractVisibleConversation({
@@ -28,6 +38,14 @@
   function createFilename(exportedAt) {
     const safeTimestamp = String(exportedAt).replace(/[^0-9A-Za-z]+/g, "-").replace(/-$/, "");
     return "chatgpt-conversation-" + safeTimestamp + ".md";
+  }
+
+  function hasInProgressAssistantResponse(documentRef) {
+    if (!documentRef || typeof documentRef.querySelector !== "function") {
+      return false;
+    }
+
+    return Boolean(documentRef.querySelector("[data-testid='stop-button'], [aria-label='Stop generating'], [aria-busy='true']"));
   }
 
   async function loadOlderConversationTurns(input) {

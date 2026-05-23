@@ -57,6 +57,29 @@ test("creates a Markdown Conversation Export from the current page DOM", async (
   assert.match(result.markdown, /### User\n\nHello export/);
 });
 
+test("blocks export while an Assistant response is still in progress", async () => {
+  const result = await createVisibleConversationExport({
+    document: {
+      querySelector(selector) {
+        return selector.includes("stop-button") ? { nodeType: 1 } : null;
+      },
+      querySelectorAll() {
+        return [turnElement("assistant", "Partial answer")];
+      }
+    },
+    sourceUrl: "https://chatgpt.com/c/abc123",
+    exportedAt: "2026-05-23T03:04:05.000Z"
+  });
+
+  assert.deepEqual(result, {
+    ok: false,
+    status: "blocked",
+    reason: "Assistant response is still in progress",
+    nextAction: "Wait for the Assistant response to finish, then export again.",
+    stage: "create-visible-export"
+  });
+});
+
 test("loads older Conversation Turns before exporting when the top can be confirmed", async () => {
   const scrollCalls = [];
   const scrollRoot = {
