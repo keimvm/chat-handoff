@@ -8,6 +8,8 @@
     );
   }
 })(typeof globalThis !== "undefined" ? globalThis : this, function factory(extractor, conversationExport) {
+  const turnSelector = "main [data-testid^='conversation-turn-']";
+
   async function createVisibleConversationExport(input) {
     if (hasInProgressAssistantResponse(input.document)) {
       return {
@@ -20,13 +22,14 @@
     }
 
     const exportedAt = String(input.exportedAt || new Date().toISOString());
-    const completeness = await loadOlderConversationTurns(input);
-    const conversation = extractor.extractVisibleConversation({
-      document: input.document,
-      sourceUrl: input.sourceUrl,
-      exportedAt,
-      completeness
-    });
+    const conversation = await withLoadedOlderConversationTurns(input, (completeness) =>
+      extractor.extractVisibleConversation({
+        document: input.document,
+        sourceUrl: input.sourceUrl,
+        exportedAt,
+        completeness
+      })
+    );
 
     return {
       ok: true,
@@ -48,36 +51,97 @@
     return Boolean(documentRef.querySelector("[data-testid='stop-button'], [aria-label='Stop generating'], [aria-busy='true']"));
   }
 
-  async function loadOlderConversationTurns(input) {
+  async function withLoadedOlderConversationTurns(input, callback) {
     const scrollRoot = findScrollRoot(input.document);
     if (!scrollRoot) {
-      return possibleMissingNotice();
+      return callback(possibleMissingNotice());
     }
 
     const startingScrollTop = readScrollTop(scrollRoot);
-    const maxScrollAttempts = readPositiveInteger(input.maxScrollAttempts, 8);
 
     try {
-      for (let attempt = 0; attempt < maxScrollAttempts; attempt += 1) {
-        setScrollTop(scrollRoot, 0);
-        await waitForConversationLoad(input);
-
-        if (readScrollTop(scrollRoot) <= 0) {
-          return {
-            status: "confirmed-complete",
-            notice: "All available Conversation Turns were loaded before export."
-          };
-        }
-      }
-
-      return possibleMissingNotice();
+      const completeness = await loadOlderConversationTurns(input, scrollRoot);
+      return await callback(completeness);
     } finally {
       setScrollTop(scrollRoot, startingScrollTop);
     }
   }
 
+  async function loadOlderConversationTurns(input, scrollRoot) {
+    const maxScrollAttempts = readPositiveInteger(input.maxScrollAttempts, 8);
+
+    for (let attempt = 0; attempt < maxScrollAttempts; attempt += 1) {
+      setScrollTop(scrollRoot, 0);
+      await waitForConversationLoad(input);
+
+      if (readScrollTop(scrollRoot) <= 0) {
+        return {
+          status: "confirmed-complete",
+          notice: "All available Conversation Turns were loaded before export."
+        };
+      }
+    }
+
+    return possibleMissingNotice();
+  }
+
   function findScrollRoot(documentRef) {
-    return documentRef && (documentRef.scrollingElement || documentRef.documentElement || documentRef.body) || null;
+    if (!documentRef) {
+      return null;
+    }
+
+    const turnElement = findFirstConversationTurn(documentRef);
+    const turnScrollRoot = findScrollableAncestor(turnElement, documentRef);
+    if (turnScrollRoot) {
+      return turnScrollRoot;
+    }
+
+    return documentRef.scrollingElement || documentRef.documentElement || documentRef.body || null;
+  }
+
+  function findFirstConversationTurn(documentRef) {
+    return typeof documentRef.querySelector === "function" ? documentRef.querySelector(turnSelector) : null;
+  }
+
+  function findScrollableAncestor(element, documentRef) {
+    let current = element && element.parentElement;
+    while (current) {
+      if (isScrollableContainer(current, documentRef)) {
+        return current;
+      }
+      current = current.parentElement;
+    }
+    return null;
+  }
+
+  function isScrollableContainer(element, documentRef) {
+    if (!element) {
+      return false;
+    }
+
+    const scrollHeight = Math.max(0, Number(element.scrollHeight) || 0);
+    const clientHeight = Math.max(0, Number(element.clientHeight) || 0);
+    const hasScrollableHeight = scrollHeight > clientHeight + 1;
+    if (!hasScrollableHeight) {
+      return false;
+    }
+
+    const overflowY = readOverflowY(element, documentRef);
+    if (overflowY) {
+      return /auto|scroll|overlay/i.test(overflowY) || readScrollTop(element) > 0;
+    }
+
+    return true;
+  }
+
+  function readOverflowY(element, documentRef) {
+    const view = documentRef && documentRef.defaultView;
+    if (!view || typeof view.getComputedStyle !== "function") {
+      return "";
+    }
+
+    const style = view.getComputedStyle(element);
+    return style && String(style.overflowY || style.overflow || "");
   }
 
   function readScrollTop(scrollRoot) {

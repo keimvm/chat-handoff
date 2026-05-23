@@ -38,6 +38,31 @@ function turnElement(role, markdown) {
   return turn;
 }
 
+function scrollRoot(options = {}) {
+  return {
+    nodeType: 1,
+    tagName: options.tagName || "DIV",
+    children: [],
+    childNodes: [],
+    parentElement: options.parentElement || null,
+    textContent: "",
+    scrollTop: options.scrollTop || 0,
+    scrollHeight: options.scrollHeight || 0,
+    clientHeight: options.clientHeight || 0,
+    getAttribute: () => null,
+    matches: () => false,
+    querySelector: () => null,
+    onScroll: options.onScroll || null,
+    scrollTo(scrollOptions) {
+      const top = typeof scrollOptions === "object" ? scrollOptions.top : arguments[1];
+      this.scrollTop = top;
+      if (typeof this.onScroll === "function") {
+        this.onScroll(top);
+      }
+    }
+  };
+}
+
 test("creates a Markdown Conversation Export from the current page DOM", async () => {
   const result = await createVisibleConversationExport({
     document: {
@@ -82,25 +107,23 @@ test("blocks export while an Assistant response is still in progress", async () 
 
 test("loads older Conversation Turns before exporting when the top can be confirmed", async () => {
   const scrollCalls = [];
-  const scrollRoot = {
+  let visibleTurns = [turnElement("assistant", "Current answer")];
+  const documentScrollRoot = scrollRoot({
     scrollTop: 320,
     scrollHeight: 1200,
-    clientHeight: 600,
-    scrollTo(options) {
-      const top = typeof options === "object" ? options.top : arguments[1];
-      scrollCalls.push(top);
-      this.scrollTop = top;
-      visibleTurns = [
-        turnElement("user", "Older prompt"),
-        turnElement("assistant", "Current answer")
-      ];
-    }
+    clientHeight: 600
+  });
+  documentScrollRoot.onScroll = (top) => {
+    scrollCalls.push(top);
+    visibleTurns = [
+      turnElement("user", "Older prompt"),
+      turnElement("assistant", "Current answer")
+    ];
   };
-  let visibleTurns = [turnElement("assistant", "Current answer")];
 
   const result = await createVisibleConversationExport({
     document: {
-      scrollingElement: scrollRoot,
+      scrollingElement: documentScrollRoot,
       querySelectorAll(selector) {
         assert.equal(selector, "main [data-testid^='conversation-turn-']");
         return visibleTurns;
@@ -113,27 +136,114 @@ test("loads older Conversation Turns before exporting when the top can be confir
 
   assert.equal(result.ok, true);
   assert.deepEqual(scrollCalls, [0, 320]);
-  assert.equal(scrollRoot.scrollTop, 320);
+  assert.equal(documentScrollRoot.scrollTop, 320);
   assert.match(result.markdown, /All available Conversation Turns were loaded before export\./);
+  assert.match(result.markdown, /### User\n\nOlder prompt[\s\S]+### Assistant\n\nCurrent answer/);
+});
+
+test("extracts Conversation Turns before restoring scroll position", async () => {
+  const scrollCalls = [];
+  let visibleTurns = [turnElement("assistant", "Current answer")];
+  const documentScrollRoot = scrollRoot({
+    scrollTop: 320,
+    scrollHeight: 1200,
+    clientHeight: 600
+  });
+  documentScrollRoot.onScroll = (top) => {
+    scrollCalls.push(top);
+    visibleTurns = top === 0
+      ? [
+        turnElement("user", "Older prompt"),
+        turnElement("assistant", "Current answer")
+      ]
+      : [turnElement("assistant", "Current answer")];
+  };
+
+  const result = await createVisibleConversationExport({
+    document: {
+      scrollingElement: documentScrollRoot,
+      querySelectorAll() {
+        return visibleTurns;
+      }
+    },
+    sourceUrl: "https://chatgpt.com/c/abc123",
+    exportedAt: "2026-05-23T03:04:05.000Z",
+    waitForConversationLoad: async () => {}
+  });
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(scrollCalls, [0, 320]);
+  assert.equal(documentScrollRoot.scrollTop, 320);
+  assert.match(result.markdown, /### User\n\nOlder prompt[\s\S]+### Assistant\n\nCurrent answer/);
+});
+
+test("uses the Conversation Turn scroll ancestor instead of an already-at-top document scroller", async () => {
+  const documentScrollCalls = [];
+  const conversationScrollCalls = [];
+  let visibleTurns = [turnElement("assistant", "Current answer")];
+  const documentScrollRoot = scrollRoot({
+    scrollTop: 0,
+    scrollHeight: 600,
+    clientHeight: 600
+  });
+  documentScrollRoot.onScroll = (top) => {
+    documentScrollCalls.push(top);
+  };
+  const conversationScrollRoot = scrollRoot({
+    scrollTop: 420,
+    scrollHeight: 1800,
+    clientHeight: 600
+  });
+  conversationScrollRoot.onScroll = (top) => {
+    conversationScrollCalls.push(top);
+    visibleTurns = top === 0
+      ? [
+        turnElement("user", "Older prompt"),
+        turnElement("assistant", "Current answer")
+      ]
+      : [turnElement("assistant", "Current answer")];
+  };
+  visibleTurns[0].parentElement = conversationScrollRoot;
+
+  const result = await createVisibleConversationExport({
+    document: {
+      scrollingElement: documentScrollRoot,
+      querySelector(selector) {
+        return selector === "main [data-testid^='conversation-turn-']" ? visibleTurns[0] : null;
+      },
+      querySelectorAll() {
+        for (const turn of visibleTurns) {
+          turn.parentElement = conversationScrollRoot;
+        }
+        return visibleTurns;
+      }
+    },
+    sourceUrl: "https://chatgpt.com/c/abc123",
+    exportedAt: "2026-05-23T03:04:05.000Z",
+    waitForConversationLoad: async () => {}
+  });
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(documentScrollCalls, []);
+  assert.deepEqual(conversationScrollCalls, [0, 420]);
   assert.match(result.markdown, /### User\n\nOlder prompt[\s\S]+### Assistant\n\nCurrent answer/);
 });
 
 test("stops older Conversation Turn loading after bounded attempts when completeness cannot be confirmed", async () => {
   const scrollCalls = [];
-  const scrollRoot = {
+  const documentScrollRoot = scrollRoot({
     scrollTop: 320,
     scrollHeight: 2400,
-    clientHeight: 600,
-    scrollTo(options) {
-      const top = typeof options === "object" ? options.top : arguments[1];
-      scrollCalls.push(top);
-      this.scrollTop = top === 0 ? 120 : top;
-    }
+    clientHeight: 600
+  });
+  documentScrollRoot.onScroll = (top) => {
+    scrollCalls.push(top);
+    documentScrollRoot.scrollTop = top === 0 ? 120 : top;
   };
 
   const result = await createVisibleConversationExport({
     document: {
-      scrollingElement: scrollRoot,
+      scrollingElement: documentScrollRoot,
       querySelectorAll() {
         return [turnElement("assistant", "Current answer")];
       }
@@ -146,27 +256,25 @@ test("stops older Conversation Turn loading after bounded attempts when complete
 
   assert.equal(result.ok, true);
   assert.deepEqual(scrollCalls, [0, 0, 0, 320]);
-  assert.equal(scrollRoot.scrollTop, 320);
+  assert.equal(documentScrollRoot.scrollTop, 320);
   assert.match(result.markdown, /Some older Conversation Turns may be missing because the page could not confirm full capture\./);
 });
 
 test("restores the starting scroll position when older Conversation Turn loading fails", async () => {
   const scrollCalls = [];
-  const scrollRoot = {
+  const documentScrollRoot = scrollRoot({
     scrollTop: 320,
     scrollHeight: 1200,
-    clientHeight: 600,
-    scrollTo(options) {
-      const top = typeof options === "object" ? options.top : arguments[1];
-      scrollCalls.push(top);
-      this.scrollTop = top;
-    }
+    clientHeight: 600
+  });
+  documentScrollRoot.onScroll = (top) => {
+    scrollCalls.push(top);
   };
 
   await assert.rejects(
     createVisibleConversationExport({
       document: {
-        scrollingElement: scrollRoot,
+        scrollingElement: documentScrollRoot,
         querySelectorAll() {
           return [turnElement("assistant", "Current answer")];
         }
@@ -181,5 +289,5 @@ test("restores the starting scroll position when older Conversation Turn loading
   );
 
   assert.deepEqual(scrollCalls, [0, 320]);
-  assert.equal(scrollRoot.scrollTop, 320);
+  assert.equal(documentScrollRoot.scrollTop, 320);
 });

@@ -2,6 +2,8 @@ const childProcess = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
+const REQUIRED_ICON_SIZES = ["16", "32", "48", "128"];
+
 function validateManifestObject(manifest) {
   if (!manifest || manifest.manifest_version !== 3) {
     throw new Error("manifest_version must be 3");
@@ -30,12 +32,72 @@ function validateManifestObject(manifest) {
     throw new Error("storage permission is not allowed");
   }
 
+  validateIconDefinition(manifest.icons, "icons");
+  validateIconDefinition(manifest.action.default_icon, "action.default_icon");
+
   return true;
+}
+
+function validateIconDefinition(iconDefinition, fieldName) {
+  if (!iconDefinition || typeof iconDefinition !== "object" || Array.isArray(iconDefinition)) {
+    throw new Error(`${fieldName} must define 16, 32, 48, and 128 px assets`);
+  }
+
+  for (const size of REQUIRED_ICON_SIZES) {
+    if (typeof iconDefinition[size] !== "string" || iconDefinition[size].length === 0) {
+      throw new Error(`${fieldName} must define 16, 32, 48, and 128 px assets`);
+    }
+  }
 }
 
 function validateManifestFile(manifestPath) {
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-  return validateManifestObject(manifest);
+  validateManifestObject(manifest);
+  validateManifestIconFiles(manifest, path.dirname(manifestPath));
+  return true;
+}
+
+function validateManifestIconFiles(manifest, rootDir) {
+  const iconReferences = [];
+
+  if (manifest.icons && typeof manifest.icons === "object") {
+    iconReferences.push(...Object.entries(manifest.icons));
+  }
+
+  if (manifest.action && manifest.action.default_icon && typeof manifest.action.default_icon === "object") {
+    iconReferences.push(...Object.entries(manifest.action.default_icon));
+  }
+
+  const checkedPaths = new Set();
+  for (const [size, iconPath] of iconReferences) {
+    const absoluteIconPath = path.resolve(rootDir, iconPath);
+    if (!fs.existsSync(absoluteIconPath)) {
+      throw new Error(`icon file is missing: ${iconPath}`);
+    }
+
+    const checkKey = `${size}:${iconPath}`;
+    if (!checkedPaths.has(checkKey)) {
+      validatePngDimensions(absoluteIconPath, Number(size), Number(size), iconPath);
+      checkedPaths.add(checkKey);
+    }
+  }
+}
+
+function validatePngDimensions(iconPath, expectedWidth, expectedHeight, displayPath) {
+  const header = fs.readFileSync(iconPath, { encoding: null, flag: "r" }).subarray(0, 24);
+  const pngSignature = "89504e470d0a1a0a";
+
+  if (header.length < 24 || header.subarray(0, 8).toString("hex") !== pngSignature) {
+    throw new Error(`icon file is not a PNG: ${displayPath}`);
+  }
+
+  const width = header.readUInt32BE(16);
+  const height = header.readUInt32BE(20);
+  if (width !== expectedWidth || height !== expectedHeight) {
+    throw new Error(
+      `icon file has unexpected dimensions: ${displayPath} must be ${expectedWidth}x${expectedHeight} px`
+    );
+  }
 }
 
 function listJavaScriptFiles(rootDir) {
@@ -146,8 +208,11 @@ module.exports = {
   runFixtureTests,
   runValidation,
   validateJavaScriptSyntax,
+  validateIconDefinition,
   validateManifestFile,
+  validateManifestIconFiles,
   validateManifestObject,
+  validatePngDimensions,
   validatePrivacyGuards,
   validatePrivacyGuardSources
 };
