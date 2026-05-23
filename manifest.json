@@ -10,7 +10,8 @@
   "permissions": [
     "activeTab",
     "clipboardWrite",
-    "offscreen"
+    "offscreen",
+    "scripting"
   ],
   "background": {
     "service_worker": "src/background.js"

@@ -82,3 +82,22 @@ test("documents the single local validation command", () => {
 
   assert.match(validationDoc, /pnpm validate/);
 });
+
+test("documents ChatGPT Atlas as unsupported when content scripts cannot be injected", () => {
+  const validationDoc = fs.readFileSync(path.resolve(__dirname, "../docs/validation.md"), "utf8");
+
+  assert.match(validationDoc, /ChatGPT Atlas is not supported/);
+  assert.match(validationDoc, /atlas-content-script-unsupported/);
+});
+
+test("popup stylesheet preserves the hidden attribute for panels", () => {
+  const popupCss = fs.readFileSync(path.resolve(__dirname, "../popup/popup.css"), "utf8");
+
+  assert.match(popupCss, /\[hidden\]\s*{\s*display:\s*none\s*!important;\s*}/);
+});
+
+test("manifest grants scripting permission for target checker recovery", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../manifest.json"), "utf8"));
+
+  assert.ok(manifest.permissions.includes("scripting"));
+});

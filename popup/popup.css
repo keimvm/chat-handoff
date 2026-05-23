@@ -11,6 +11,10 @@ body {
   background: #f8fafc;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 .popup-shell {
   display: grid;
   gap: 12px;

@@ -16,7 +16,7 @@ test("creates content-free Trace Context for unsupported pages", () => {
 test("failure result includes guidance and Trace Context without content", () => {
   const result = createFailureResult({
     reason: "Unsupported page",
-    nextAction: "Open an ordinary ChatGPT conversation page.",
+    nextAction: "Open a ChatGPT conversation page with visible messages.",
     stage: "detect-target-conversation",
     randomBytes: () => new Uint8Array([0xaa, 0xbb, 0xcc, 0xdd]),
     unsafeDetails: "User prompt text alice@example.com secret-token"
@@ -24,7 +24,7 @@ test("failure result includes guidance and Trace Context without content", () =>
 
   assert.equal(result.ok, false);
   assert.equal(result.reason, "Unsupported page");
-  assert.equal(result.nextAction, "Open an ordinary ChatGPT conversation page.");
+  assert.equal(result.nextAction, "Open a ChatGPT conversation page with visible messages.");
   assert.deepEqual(result.traceContext, {
     traceId: "handoff-aabbccdd",
     stage: "detect-target-conversation"

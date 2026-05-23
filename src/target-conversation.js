@@ -5,6 +5,8 @@
     root.ChatGptHandoffTargetConversation = factory();
   }
 })(typeof globalThis !== "undefined" ? globalThis : this, function factory() {
+  const openConversationAction = "Open a ChatGPT conversation page with visible messages.";
+
   function detectTargetConversation(input) {
     const sourceUrl = String(input && input.url ? input.url : "");
     let parsedUrl;
@@ -12,11 +14,11 @@
     try {
       parsedUrl = new URL(sourceUrl);
     } catch (_error) {
-      return unsupported(sourceUrl, "Unsupported page", "Open an ordinary ChatGPT conversation page.");
+      return unsupported(sourceUrl, "Unsupported page", openConversationAction);
     }
 
     if (!isSupportedHost(parsedUrl.hostname) || !isConversationPath(parsedUrl.pathname)) {
-      return unsupported(sourceUrl, "Unsupported page", "Open an ordinary ChatGPT conversation page.");
+      return unsupported(sourceUrl, "Unsupported page", openConversationAction);
     }
 
     const documentRef = input && input.document;
@@ -27,7 +29,7 @@
     );
 
     if (!hasConversationTurn) {
-      return unsupported(sourceUrl, "No conversation turns found", "Open a ChatGPT conversation with visible messages.");
+      return unsupported(sourceUrl, "No conversation turns found", openConversationAction);
     }
 
     return {
@@ -42,7 +44,7 @@
   }
 
   function isConversationPath(pathname) {
-    return /^\/c\/[^/]+\/?$/.test(pathname);
+    return /^\/c\/[^/]+\/?$/.test(pathname) || /^\/g\/g-p-[^/]+\/c\/[^/]+\/?$/.test(pathname);
   }
 
   function unsupported(sourceUrl, reason, nextAction) {

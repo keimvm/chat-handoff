@@ -60,8 +60,10 @@ function createPopupHarness(options) {
   const sentMessages = [];
   const runtimeMessages = [];
   const clearedExportIds = [];
+  const injectedScriptFiles = [];
   let clipboardText = null;
   let offscreenClipboardText = null;
+  let remainingCheckTargetRuntimeErrors = options.checkTargetRuntimeErrorOnce ? 1 : Infinity;
   const markdown = options.markdown;
 
   const root = {
@@ -108,6 +110,39 @@ function createPopupHarness(options) {
         lastError: null,
         sendMessage(message, callback) {
           runtimeMessages.push(message);
+          if (message.type === "CHATGPT_HANDOFF_INJECT_CONTENT_SCRIPTS") {
+            if (options.disableScriptingRecovery) {
+              callback({
+                ok: false,
+                reason: "ChatGPT Atlas is not supported",
+                nextAction: "Use Chrome or Edge for Conversation Export.",
+                stage: "atlas-content-script-unsupported"
+              });
+              return;
+            }
+
+            if (options.scriptingRuntimeError) {
+              callback({
+                ok: false,
+                reason: "ChatGPT Atlas is not supported",
+                nextAction: "Use Chrome or Edge for Conversation Export.",
+                stage: "atlas-content-script-unsupported"
+              });
+              return;
+            }
+
+            injectedScriptFiles.push(
+              "src/trace-context.js",
+              "src/target-conversation.js",
+              "src/conversation-export.js",
+              "src/visible-conversation-extractor.js",
+              "src/visible-conversation-exporter.js",
+              "src/content-script.js"
+            );
+            callback({ ok: true });
+            return;
+          }
+
           if (message.type === "CHATGPT_HANDOFF_COPY_MARKDOWN_OFFSCREEN") {
             offscreenClipboardText = message.markdown;
             if (options.offscreenClipboardError) {
@@ -123,13 +158,24 @@ function createPopupHarness(options) {
       },
       tabs: {
         query(_query, callback) {
-          callback([{ id: 42, url: "https://chatgpt.com/c/abc123" }]);
+          callback([{ id: 42, url: options.tabUrl || "https://chatgpt.com/c/abc123" }]);
         },
         sendMessage(tabId, message, callback) {
           assert.equal(tabId, 42);
           sentMessages.push(message);
 
           if (message.type === "CHATGPT_HANDOFF_CHECK_TARGET") {
+            if (
+              options.checkTargetRuntimeError &&
+              remainingCheckTargetRuntimeErrors > 0
+            ) {
+              remainingCheckTargetRuntimeErrors -= 1;
+              root.chrome.runtime.lastError = options.checkTargetRuntimeError;
+              callback();
+              root.chrome.runtime.lastError = null;
+              return;
+            }
+
             callback({ ok: true, status: "ready" });
             return;
           }
@@ -175,6 +221,7 @@ function createPopupHarness(options) {
     elements,
     sentMessages,
     runtimeMessages,
+    injectedScriptFiles,
     clearedExportIds,
     get clipboardText() {
       return clipboardText;
@@ -210,6 +257,110 @@ test("copies a Target Conversation through chunked transport and clears the expo
   assert.equal(popup.sentMessages[1].markdown, undefined);
   assert.deepEqual(popup.clearedExportIds, ["visible-export-1"]);
   assert.equal(popup.elements.get("statusLabel").textContent, "Markdown copied");
+});
+
+test("injects content scripts and retries the target check when Atlas did not load the checker", async () => {
+  const popup = createPopupHarness({
+    markdown: "# Export\n\nRecovered target",
+    checkTargetRuntimeError: { message: "Could not establish connection. Receiving end does not exist." },
+    checkTargetRuntimeErrorOnce: true
+  });
+
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(popup.sentMessages.map((message) => message.type), [
+    "CHATGPT_HANDOFF_CHECK_TARGET",
+    "CHATGPT_HANDOFF_CHECK_TARGET"
+  ]);
+  assert.deepEqual(popup.injectedScriptFiles, [
+    "src/trace-context.js",
+    "src/target-conversation.js",
+    "src/conversation-export.js",
+    "src/visible-conversation-extractor.js",
+    "src/visible-conversation-exporter.js",
+    "src/content-script.js"
+  ]);
+  assert.equal(popup.elements.get("statusLabel").textContent, "Target Conversation ready");
+  assert.equal(popup.elements.get("actionsPanel").hidden, false);
+});
+
+test("checks Project Conversation pages instead of rejecting them in the popup preflight", async () => {
+  const popup = createPopupHarness({
+    markdown: "# Export\n\nProject conversation",
+    tabUrl: "https://chatgpt.com/g/g-p-project123/c/abc123"
+  });
+
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(popup.sentMessages.map((message) => message.type), ["CHATGPT_HANDOFF_CHECK_TARGET"]);
+  assert.equal(popup.elements.get("statusLabel").textContent, "Target Conversation ready");
+  assert.equal(popup.elements.get("actionsPanel").hidden, false);
+});
+
+test("does not allow export actions after the target checker is unavailable", async () => {
+  const popup = createPopupHarness({
+    markdown: "# Export\n\nUnavailable target",
+    checkTargetRuntimeError: { message: "Could not establish connection. Receiving end does not exist." },
+    disableScriptingRecovery: true
+  });
+
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(popup.elements.get("statusLabel").textContent, "ChatGPT Atlas is not supported");
+  assert.equal(popup.elements.get("actionsPanel").hidden, true);
+  assert.equal(popup.elements.get("traceStage").textContent, "atlas-content-script-unsupported");
+
+  popup.elements.get("copyButton").click();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(
+    popup.sentMessages.map((message) => message.type),
+    ["CHATGPT_HANDOFF_CHECK_TARGET"]
+  );
+  assert.equal(popup.elements.get("statusLabel").textContent, "No Target Conversation is available");
+  assert.equal(popup.elements.get("traceStage").textContent, "copy-visible-export");
+});
+
+test("reports the injection stage when target checker recovery cannot inject scripts", async () => {
+  const popup = createPopupHarness({
+    markdown: "# Export\n\nInjection blocked",
+    checkTargetRuntimeError: { message: "Could not establish connection. Receiving end does not exist." },
+    checkTargetRuntimeErrorOnce: true,
+    scriptingRuntimeError: { message: "Cannot access contents of the page." }
+  });
+
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(popup.sentMessages.map((message) => message.type), ["CHATGPT_HANDOFF_CHECK_TARGET"]);
+  assert.deepEqual(popup.injectedScriptFiles, []);
+  assert.equal(popup.elements.get("statusLabel").textContent, "ChatGPT Atlas is not supported");
+  assert.equal(popup.elements.get("traceStage").textContent, "atlas-content-script-unsupported");
+  assert.equal(popup.elements.get("actionsPanel").hidden, true);
+});
+
+test("reports the retry message stage when injected target checker still cannot be reached", async () => {
+  const popup = createPopupHarness({
+    markdown: "# Export\n\nRetry blocked",
+    checkTargetRuntimeError: { message: "Could not establish connection. Receiving end does not exist." }
+  });
+
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(popup.sentMessages.map((message) => message.type), [
+    "CHATGPT_HANDOFF_CHECK_TARGET",
+    "CHATGPT_HANDOFF_CHECK_TARGET"
+  ]);
+  assert.deepEqual(popup.injectedScriptFiles, [
+    "src/trace-context.js",
+    "src/target-conversation.js",
+    "src/conversation-export.js",
+    "src/visible-conversation-extractor.js",
+    "src/visible-conversation-exporter.js",
+    "src/content-script.js"
+  ]);
+  assert.equal(popup.elements.get("statusLabel").textContent, "Conversation Export is unavailable");
+  assert.equal(popup.elements.get("traceStage").textContent, "retry-message-target-conversation");
+  assert.equal(popup.elements.get("actionsPanel").hidden, true);
 });
 
 test("clears the Conversation Export and offers download recovery when both clipboard paths fail", async () => {
