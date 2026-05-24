@@ -1,15 +1,15 @@
 (function exposeVisibleConversationExtractor(root, factory) {
   if (typeof module === "object" && module.exports) {
-    module.exports = factory();
+    module.exports = factory(require("./target-conversation.js"));
   } else {
-    root.ChatGptHandoffVisibleConversationExtractor = factory();
+    root.ChatGptHandoffVisibleConversationExtractor = factory(root.ChatGptHandoffTargetConversation);
   }
-})(typeof globalThis !== "undefined" ? globalThis : this, function factory() {
-  const turnSelector = "main [data-testid^='conversation-turn-']";
+})(typeof globalThis !== "undefined" ? globalThis : this, function factory(targetConversation) {
+  const conversationTurnSelector = targetConversation.conversationTurnSelector;
 
   function extractVisibleConversation(input) {
     const documentRef = input.document;
-    const turnElements = Array.from(documentRef.querySelectorAll(turnSelector));
+    const turnElements = Array.from(documentRef.querySelectorAll(conversationTurnSelector));
     const turns = [];
 
     for (const turnElement of turnElements) {

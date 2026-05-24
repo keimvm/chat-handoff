@@ -1,12 +1,17 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const { detectTargetConversation } = require("../src/target-conversation.js");
+const {
+  conversationTurnSelector,
+  detectTargetConversation,
+  findFirstConversationTurn,
+  isSupportedTargetConversationUrl
+} = require("../src/target-conversation.js");
 
 function fakeDocument({ hasConversation = true } = {}) {
   return {
     querySelector(selector) {
-      if (selector === "main [data-testid^='conversation-turn-']") {
+      if (selector === conversationTurnSelector) {
         return hasConversation ? {} : null;
       }
       return null;
@@ -34,6 +39,26 @@ test("detects a ChatGPT Project Conversation as ready", () => {
   assert.equal(result.ok, true);
   assert.equal(result.status, "ready");
   assert.equal(result.sourceUrl, "https://chatgpt.com/g/g-p-project123/c/abc123");
+});
+
+test("identifies supported Target Conversation URLs", () => {
+  assert.equal(isSupportedTargetConversationUrl("https://chatgpt.com/c/abc123"), true);
+  assert.equal(isSupportedTargetConversationUrl("https://chatgpt.com/g/g-p-project123/c/abc123"), true);
+  assert.equal(isSupportedTargetConversationUrl("https://chatgpt.com/g/g-custom-gpt/c/abc123"), false);
+  assert.equal(isSupportedTargetConversationUrl("https://chatgpt.com/"), false);
+  assert.equal(isSupportedTargetConversationUrl("not a url"), false);
+});
+
+test("finds the first Conversation Turn using the canonical selector", () => {
+  const firstTurn = {};
+  const documentRef = {
+    querySelector(selector) {
+      assert.equal(selector, conversationTurnSelector);
+      return firstTurn;
+    }
+  };
+
+  assert.equal(findFirstConversationTurn(documentRef), firstTurn);
 });
 
 test("rejects a ChatGPT Project Conversation URL without visible conversation turns", () => {
