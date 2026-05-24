@@ -251,6 +251,52 @@ test("extracts visible Referenced Attachment metadata without embedded binary co
   });
 });
 
+test("excludes Referenced Attachment candidates inside interface chrome", () => {
+  const turns = [
+    element("article", { "data-testid": "conversation-turn-1", "data-message-author-role": "assistant" }, [
+      element("p", {}, [text("Use the visible chart.")]),
+      element("img", {
+        alt: "Visible chart",
+        src: "https://example.com/visible-chart.png"
+      }),
+      element("div", { "data-testid": "message-toolbar" }, [
+        element("img", {
+          alt: "Copy icon",
+          src: "https://example.com/copy-icon.png"
+        }),
+        element("a", {
+          href: "https://example.com/toolbar-export.pdf",
+          download: "",
+          "aria-label": "Toolbar export"
+        }, [text("Toolbar export")])
+      ])
+    ])
+  ];
+
+  const conversation = extractVisibleConversation({
+    document: {
+      querySelectorAll() {
+        return turns;
+      }
+    },
+    sourceUrl: "https://chatgpt.com/c/abc123",
+    exportedAt: "2026-05-23T03:04:05.000Z"
+  });
+
+  assert.deepEqual(conversation.turns[0], {
+    role: "assistant",
+    markdown: "Use the visible chart.",
+    attachments: [
+      {
+        kind: "image",
+        name: "visible-chart.png",
+        altText: "Visible chart",
+        url: "https://example.com/visible-chart.png"
+      }
+    ]
+  });
+});
+
 test("excludes hidden regenerated Assistant alternatives from Conversation Turns", () => {
   const turns = [
     element("article", { "data-testid": "conversation-turn-1", "data-message-author-role": "user" }, [

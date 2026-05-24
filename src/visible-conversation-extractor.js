@@ -9,31 +9,7 @@
 
   function extractVisibleConversation(input) {
     const documentRef = input.document;
-    const turnElements = Array.from(documentRef.querySelectorAll(conversationTurnSelector));
-    const turns = [];
-
-    for (const turnElement of turnElements) {
-      if (isHiddenElement(turnElement)) {
-        continue;
-      }
-
-      const role = getTurnRole(turnElement);
-      if (!role) {
-        continue;
-      }
-
-      const attachments = extractReferencedAttachments(turnElement);
-      const markdown = normalizeMarkdown(renderChildren(turnElement));
-      if (!markdown && attachments.length === 0) {
-        continue;
-      }
-
-      const turn = { role, markdown };
-      if (attachments.length > 0) {
-        turn.attachments = attachments;
-      }
-      turns.push(turn);
-    }
+    const turns = selectConversationTurns(documentRef);
 
     return {
       sourceUrl: String(input.sourceUrl || ""),
@@ -44,6 +20,36 @@
       },
       turns
     };
+  }
+
+  function selectConversationTurns(documentRef) {
+    return Array.from(documentRef.querySelectorAll(conversationTurnSelector))
+      .filter(isVisibleElement)
+      .map(createConversationTurn)
+      .filter(Boolean);
+  }
+
+  function createConversationTurn(turnElement) {
+    const role = getTurnRole(turnElement);
+    if (!role) {
+      return null;
+    }
+
+    const attachments = collectReferencedAttachments(turnElement);
+    const markdown = renderContentStructure(turnElement);
+    if (!hasConversationTurnContent(markdown, attachments)) {
+      return null;
+    }
+
+    const turn = { role, markdown };
+    if (attachments.length > 0) {
+      turn.attachments = attachments;
+    }
+    return turn;
+  }
+
+  function hasConversationTurnContent(markdown, attachments) {
+    return Boolean(markdown || attachments.length > 0);
   }
 
   function getTurnRole(turnElement) {
@@ -62,6 +68,10 @@
     return null;
   }
 
+  function renderContentStructure(turnElement) {
+    return normalizeMarkdown(renderChildren(turnElement));
+  }
+
   function renderNode(node) {
     if (!node) {
       return "";
@@ -71,7 +81,7 @@
       return collapseInlineWhitespace(node.textContent || "");
     }
 
-    if (node.nodeType !== 1 || shouldSkipElement(node)) {
+    if (node.nodeType !== 1 || shouldSkipContentStructureElement(node)) {
       return "";
     }
 
@@ -188,7 +198,7 @@
     return "| " + cells.join(" | ") + " |";
   }
 
-  function shouldSkipElement(node) {
+  function shouldSkipContentStructureElement(node) {
     if (isHiddenElement(node)) {
       return true;
     }
@@ -197,6 +207,10 @@
       return true;
     }
 
+    return isInterfaceChromeElement(node);
+  }
+
+  function isInterfaceChromeElement(node) {
     if (typeof node.matches === "function") {
       if (node.matches("button, svg, nav, form, input, textarea, select") || node.matches("[aria-hidden='true']")) {
         return true;
@@ -211,7 +225,7 @@
     );
   }
 
-  function extractReferencedAttachments(node) {
+  function collectReferencedAttachments(node) {
     const attachments = [];
     visitElementDescendants(node, (element) => {
       const attachment = createReferencedAttachment(element);
@@ -225,7 +239,7 @@
   function visitElementDescendants(node, callback) {
     for (const child of Array.from(node.children || [])) {
       if (child && child.nodeType === 1) {
-        if (isHiddenElement(child)) {
+        if (isHiddenElement(child) || isInterfaceChromeElement(child)) {
           continue;
         }
         callback(child);
@@ -325,6 +339,10 @@
 
   function isHiddenElement(node) {
     return getAttribute(node, "aria-hidden") === "true" || hasAttribute(node, "hidden") || isHiddenByStyle(node);
+  }
+
+  function isVisibleElement(node) {
+    return !isHiddenElement(node);
   }
 
   function isHiddenByStyle(node) {
