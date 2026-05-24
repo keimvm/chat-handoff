@@ -231,7 +231,8 @@ function createPopupHarness(options) {
       }
     },
     ChatGptHandoffTraceContext: require("../src/trace-context.js"),
-    ChatGptHandoffMessageContract: require("../src/message-contract.js")
+    ChatGptHandoffMessageContract: require("../src/message-contract.js"),
+    ChatGptHandoffTargetConversation: options.targetConversation || require("../src/target-conversation.js")
   };
 
   vm.createContext(root);
@@ -346,6 +347,23 @@ test("checks Project Conversation pages instead of rejecting them in the popup p
   assert.deepEqual(popup.sentMessages.map((message) => message.type), ["CHATGPT_HANDOFF_CHECK_TARGET"]);
   assert.equal(popup.elements.get("statusLabel").textContent, "Target Conversation ready");
   assert.equal(popup.elements.get("actionsPanel").hidden, false);
+});
+
+test("uses the Target Conversation URL helper for popup preflight", async () => {
+  const popup = createPopupHarness({
+    markdown: "# Export\n\nHelper accepted target",
+    tabUrl: "https://example.test/synthetic-target",
+    targetConversation: {
+      isSupportedTargetConversationUrl(url) {
+        return url === "https://example.test/synthetic-target";
+      }
+    }
+  });
+
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(popup.sentMessages.map((message) => message.type), ["CHATGPT_HANDOFF_CHECK_TARGET"]);
+  assert.equal(popup.elements.get("statusLabel").textContent, "Target Conversation ready");
 });
 
 test("does not allow export actions after the target checker is unavailable", async () => {

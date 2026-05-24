@@ -1,6 +1,8 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
+const extractorPath = require.resolve("../src/visible-conversation-extractor.js");
+const targetConversation = require("../src/target-conversation.js");
 const { extractVisibleConversation } = require("../src/visible-conversation-extractor.js");
 
 function text(value) {
@@ -60,6 +62,17 @@ function matchesSelector(node, selector) {
   return false;
 }
 
+function loadExtractorWithConversationTurnSelector(selector) {
+  const originalSelector = targetConversation.conversationTurnSelector;
+  delete require.cache[extractorPath];
+  targetConversation.conversationTurnSelector = selector;
+  const freshExtractor = require("../src/visible-conversation-extractor.js");
+  targetConversation.conversationTurnSelector = originalSelector;
+  delete require.cache[extractorPath];
+  require("../src/visible-conversation-extractor.js");
+  return freshExtractor;
+}
+
 test("extracts ordered visible User and Assistant turns with basic Content Structure", () => {
   const turns = [
     element("article", { "data-testid": "conversation-turn-1", "data-message-author-role": "user" }, [
@@ -82,7 +95,7 @@ test("extracts ordered visible User and Assistant turns with basic Content Struc
 
   const doc = {
     querySelectorAll(selector) {
-      assert.equal(selector, "main [data-testid^='conversation-turn-']");
+      assert.equal(selector, targetConversation.conversationTurnSelector);
       return turns;
     }
   };
@@ -111,6 +124,34 @@ test("extracts ordered visible User and Assistant turns with basic Content Struc
       }
     ]
   });
+});
+
+test("extracts Conversation Turns through the Target Conversation selector vocabulary", () => {
+  const { extractVisibleConversation: extractWithTargetSelector } = loadExtractorWithConversationTurnSelector(
+    "main article[data-chatgpt-handoff-turn]"
+  );
+  const turns = [
+    element("article", { "data-chatgpt-handoff-turn": "1", "data-message-author-role": "user" }, [
+      element("p", {}, [text("Selector vocabulary")])
+    ])
+  ];
+
+  const conversation = extractWithTargetSelector({
+    document: {
+      querySelectorAll(selector) {
+        return selector === "main article[data-chatgpt-handoff-turn]" ? turns : [];
+      }
+    },
+    sourceUrl: "https://chatgpt.com/c/abc123",
+    exportedAt: "2026-05-23T03:04:05.000Z"
+  });
+
+  assert.deepEqual(conversation.turns, [
+    {
+      role: "user",
+      markdown: "Selector vocabulary"
+    }
+  ]);
 });
 
 test("extracts numbered lists, quotes, and tables as Markdown Content Structure", () => {

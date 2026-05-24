@@ -1,5 +1,6 @@
 (function initializePopup(root) {
   const messageContract = root.ChatGptHandoffMessageContract;
+  const targetConversation = root.ChatGptHandoffTargetConversation;
   const stages = messageContract.stages;
   const openConversationAction = "Open a ChatGPT conversation page with visible messages.";
   let activeTabId = null;
@@ -26,7 +27,7 @@
         return;
       }
 
-      if (!isSupportedChatGptUrl(tab.url)) {
+      if (!targetConversation.isSupportedTargetConversationUrl(tab.url)) {
         activeTabId = null;
         showFailure({
           reason: "Unsupported page",
@@ -362,16 +363,4 @@
     document.getElementById("downloadButton").disabled = isBusy;
   }
 
-  function isSupportedChatGptUrl(url) {
-    try {
-      const parsedUrl = new URL(url);
-      return (
-        (parsedUrl.hostname === "chatgpt.com" || parsedUrl.hostname === "chat.openai.com") &&
-        (/^\/c\/[^/]+\/?$/.test(parsedUrl.pathname) ||
-          /^\/g\/g-p-[^/]+\/c\/[^/]+\/?$/.test(parsedUrl.pathname))
-      );
-    } catch (_error) {
-      return false;
-    }
-  }
 })(typeof globalThis !== "undefined" ? globalThis : this);

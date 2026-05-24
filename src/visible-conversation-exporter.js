@@ -3,17 +3,24 @@
     module.exports = factory(
       require("./visible-conversation-extractor.js"),
       require("./conversation-export.js"),
-      require("./message-contract.js")
+      require("./message-contract.js"),
+      require("./target-conversation.js")
     );
   } else {
     root.ChatGptHandoffVisibleConversationExporter = factory(
       root.ChatGptHandoffVisibleConversationExtractor,
       root.ChatGptHandoffConversationExport,
-      root.ChatGptHandoffMessageContract
+      root.ChatGptHandoffMessageContract,
+      root.ChatGptHandoffTargetConversation
     );
   }
-})(typeof globalThis !== "undefined" ? globalThis : this, function factory(extractor, conversationExport, messageContract) {
-  const turnSelector = "main [data-testid^='conversation-turn-']";
+})(typeof globalThis !== "undefined" ? globalThis : this, function factory(
+  extractor,
+  conversationExport,
+  messageContract,
+  targetConversation
+) {
+  const findFirstConversationTurn = targetConversation.findFirstConversationTurn;
   const stages = messageContract.stages;
 
   async function createVisibleConversationExport(input) {
@@ -105,10 +112,6 @@
     }
 
     return documentRef.scrollingElement || documentRef.documentElement || documentRef.body || null;
-  }
-
-  function findFirstConversationTurn(documentRef) {
-    return typeof documentRef.querySelector === "function" ? documentRef.querySelector(turnSelector) : null;
   }
 
   function findScrollableAncestor(element, documentRef) {
