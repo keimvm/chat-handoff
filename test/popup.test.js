@@ -58,12 +58,10 @@ function createPopupHarness(options) {
 
   let domContentLoaded = null;
   const sentMessages = [];
-  const runtimeMessages = [];
   const clearedExportIds = [];
   const downloads = [];
   const injectedScriptFiles = [];
-  let clipboardText = null;
-  let offscreenClipboardText = null;
+  const deliveredCopies = [];
   let remainingCheckTargetRuntimeErrors = options.checkTargetRuntimeErrorOnce ? 1 : Infinity;
   const markdown = options.markdown;
 
@@ -72,17 +70,6 @@ function createPopupHarness(options) {
     URL: PopupURL,
     setTimeout(listener) {
       listener();
-    },
-    navigator: {
-      clipboard: {
-        writeText(text) {
-          clipboardText = text;
-          if (options.clipboardError) {
-            return Promise.reject(options.clipboardError);
-          }
-          return Promise.resolve();
-        }
-      }
     },
     document: {
       addEventListener(type, listener) {
@@ -119,7 +106,6 @@ function createPopupHarness(options) {
       runtime: {
         lastError: null,
         sendMessage(message, callback) {
-          runtimeMessages.push(message);
           if (message.type === "CHATGPT_HANDOFF_INJECT_CONTENT_SCRIPTS") {
             if (options.disableScriptingRecovery) {
               callback({
@@ -150,16 +136,6 @@ function createPopupHarness(options) {
               "src/visible-conversation-exporter.js",
               "src/content-script.js"
             );
-            callback({ ok: true });
-            return;
-          }
-
-          if (message.type === "CHATGPT_HANDOFF_COPY_MARKDOWN_OFFSCREEN") {
-            offscreenClipboardText = message.markdown;
-            if (options.offscreenClipboardError) {
-              callback({ ok: false });
-              return;
-            }
             callback({ ok: true });
             return;
           }
@@ -232,6 +208,15 @@ function createPopupHarness(options) {
     },
     ChatGptHandoffTraceContext: require("../src/trace-context.js"),
     ChatGptHandoffMessageContract: require("../src/message-contract.js"),
+    ChatGptHandoffClipboardDelivery: options.clipboardDelivery || {
+      deliverConversationCopy(markdown) {
+        deliveredCopies.push(markdown);
+        if (options.clipboardDeliveryFailure) {
+          return Promise.reject(options.clipboardDeliveryFailure);
+        }
+        return Promise.resolve();
+      }
+    },
     ChatGptHandoffTargetConversation: options.targetConversation || require("../src/target-conversation.js")
   };
 
@@ -242,16 +227,10 @@ function createPopupHarness(options) {
   return {
     elements,
     sentMessages,
-    runtimeMessages,
     injectedScriptFiles,
     clearedExportIds,
     downloads,
-    get clipboardText() {
-      return clipboardText;
-    },
-    get offscreenClipboardText() {
-      return offscreenClipboardText;
-    }
+    deliveredCopies
   };
 }
 
@@ -262,7 +241,7 @@ test("copies a Target Conversation through chunked transport and clears the expo
   popup.elements.get("copyButton").click();
   await new Promise((resolve) => setImmediate(resolve));
 
-  assert.equal(popup.clipboardText, markdown);
+  assert.deepEqual(popup.deliveredCopies, [markdown]);
   assert.deepEqual(
     popup.sentMessages.map((message) => message.type),
     [
@@ -437,8 +416,11 @@ test("clears the Conversation Export and offers download recovery when both clip
   const secretMarkdown = "# Export\n\nUser secret alice@example.com token-123";
   const popup = createPopupHarness({
     markdown: secretMarkdown,
-    clipboardError: new Error("Clipboard rejected User secret alice@example.com token-123"),
-    offscreenClipboardError: new Error("Offscreen clipboard rejected User secret alice@example.com token-123")
+    clipboardDeliveryFailure: require("../src/trace-context.js").createFailureResult({
+      reason: "Copy Markdown failed",
+      nextAction: "Download .md to save this Conversation Export, or reload the ChatGPT page and try again.",
+      stage: "copy-markdown-clipboard"
+    })
   });
 
   popup.elements.get("copyButton").click();
@@ -460,26 +442,6 @@ test("clears the Conversation Export and offers download recovery when both clip
   assert.equal(visibleFailureText.includes("alice@example.com"), false);
   assert.equal(visibleFailureText.includes("token-123"), false);
   assert.equal(visibleFailureText.includes("User secret"), false);
-});
-
-test("falls back to background-managed offscreen clipboard when popup clipboard is rejected", async () => {
-  const markdown = "# Export\n\nFallback copy";
-  const popup = createPopupHarness({
-    markdown,
-    clipboardError: new Error("Popup clipboard rejected")
-  });
-
-  popup.elements.get("copyButton").click();
-  await new Promise((resolve) => setImmediate(resolve));
-
-  assert.equal(popup.clipboardText, markdown);
-  assert.equal(popup.offscreenClipboardText, markdown);
-  assert.deepEqual(
-    popup.runtimeMessages.map((message) => message.type),
-    ["CHATGPT_HANDOFF_COPY_MARKDOWN_OFFSCREEN"]
-  );
-  assert.deepEqual(popup.clearedExportIds, ["visible-export-1"]);
-  assert.equal(popup.elements.get("statusLabel").textContent, "Markdown copied");
 });
 
 test("clears a created Conversation Export when chunk reading fails before delivery", async () => {

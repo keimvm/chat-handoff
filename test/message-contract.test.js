@@ -88,6 +88,7 @@ test("routes known Message Flow messages by runtime and defines shared stages", 
 test("runtime modules use the Message Flow contract instead of hard-coded message literals or stages", () => {
   const runtimeFiles = [
     "../popup/popup.js",
+    "../src/clipboard-delivery.js",
     "../src/content-script.js",
     "../src/background.js",
     "../src/visible-conversation-exporter.js",
@@ -114,6 +115,18 @@ test("extension runtimes load the Message Flow contract before message users", (
   assert.ok(
     popupHtml.indexOf("../src/message-contract.js") < popupHtml.indexOf("popup.js"),
     "popup contract script must load before popup.js"
+  );
+  assert.ok(
+    popupHtml.indexOf("../src/message-contract.js") < popupHtml.indexOf("../src/clipboard-delivery.js"),
+    "popup contract script must load before clipboard-delivery.js"
+  );
+  assert.ok(
+    popupHtml.indexOf("../src/trace-context.js") < popupHtml.indexOf("../src/clipboard-delivery.js"),
+    "popup trace context script must load before clipboard-delivery.js"
+  );
+  assert.ok(
+    popupHtml.indexOf("../src/clipboard-delivery.js") < popupHtml.indexOf("popup.js"),
+    "popup clipboard delivery script must load before popup.js"
   );
 
   const offscreenHtml = fs.readFileSync(path.resolve(__dirname, "../offscreen/offscreen.html"), "utf8");

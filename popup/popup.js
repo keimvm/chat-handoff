@@ -1,6 +1,7 @@
 (function initializePopup(root) {
   const messageContract = root.ChatGptHandoffMessageContract;
   const targetConversation = root.ChatGptHandoffTargetConversation;
+  const clipboardDelivery = root.ChatGptHandoffClipboardDelivery;
   const stages = messageContract.stages;
   const openConversationAction = "Open a ChatGPT conversation page with visible messages.";
   let activeTabId = null;
@@ -113,7 +114,7 @@
         stage: stages.copyVisibleExport,
         format: "copy",
         deliver({ markdown }) {
-          return copyMarkdownToClipboard(markdown);
+          return clipboardDelivery.deliverConversationCopy(markdown);
         }
       });
       hideTrace();
@@ -235,35 +236,6 @@
     } catch (_error) {
       // Nothing user-actionable remains after copy/download has already finished or failed.
     }
-  }
-
-  async function copyMarkdownToClipboard(markdown) {
-    try {
-      await root.navigator.clipboard.writeText(markdown);
-      return;
-    } catch (_error) {
-      await copyMarkdownOffscreen(markdown);
-    }
-  }
-
-  function copyMarkdownOffscreen(markdown) {
-    return new Promise((resolve, reject) => {
-      root.chrome.runtime.sendMessage(messageContract.createCopyMarkdownOffscreenMessage({
-        markdown
-      }), (response) => {
-        const runtimeError = root.chrome.runtime.lastError;
-        if (runtimeError || !response || !response.ok) {
-          reject(root.ChatGptHandoffTraceContext.createFailureResult({
-            reason: "Copy Markdown failed",
-            nextAction: "Download .md to save this Conversation Export, or reload the ChatGPT page and try again.",
-            stage: stages.copyMarkdownClipboard
-          }));
-          return;
-        }
-
-        resolve();
-      });
-    });
   }
 
   function sendMessageToActiveTab(message, stage) {
