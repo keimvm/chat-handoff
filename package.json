@@ -1,5 +1,5 @@
 {
-  "name": "chatgpt-handoff",
+  "name": "chat-handoff",
   "version": "0.1.0",
   "private": true,
   "description": "Manifest V3 extension for exporting one Target Conversation as Markdown.",
