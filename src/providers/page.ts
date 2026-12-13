@@ -58,7 +58,7 @@ function generating(provider: Provider, root: HTMLElement) {
 
 function scroller(first: Element) {
   for (let el = first.parentElement; el; el = el.parentElement) {
-    if (el.scrollHeight > el.clientHeight && /auto|scroll|overlay/.test(getComputedStyle(el).overflowY)) return el;
+    if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll|overlay/.test(getComputedStyle(el).overflowY)) return el;
   }
   return document.scrollingElement instanceof HTMLElement ? document.scrollingElement : document.documentElement;
 }
@@ -88,8 +88,47 @@ export function conversationPage(route: ConversationRoute, provider: Provider): 
   if (!rows().length) throw new CaptureError("empty");
 
   let scroll: HTMLElement;
+  type CachedTurn = { value: (ObservedTurn & { ordinal?: Element }) | null };
+  let readCache: WeakMap<HTMLElement, CachedTurn> | undefined;
+  let seenRows: WeakSet<HTMLElement> | undefined;
+  let cacheObserver: MutationObserver | undefined;
+
+  function invalidate(records: MutationRecord[]) {
+    if (!readCache || !records.length) return;
+    for (const record of records) {
+      let node: Node | null = record.target;
+      let hit = false;
+      while (node && node !== root) {
+        if (node instanceof HTMLElement && seenRows?.has(node)) {
+          readCache.delete(node);
+          hit = true;
+        }
+        node = node.parentNode;
+      }
+      if (!hit && record.type === "attributes") {
+        readCache = new WeakMap();
+        seenRows = new WeakSet();
+        return;
+      }
+    }
+  }
+
   return {
     target,
+    beginScan() {
+      cacheObserver?.disconnect();
+      readCache = new WeakMap();
+      seenRows = new WeakSet();
+      const observer = new MutationObserver(invalidate);
+      observer.observe(root, { childList: true, subtree: true, attributes: true, characterData: true });
+      cacheObserver = observer;
+      return () => {
+        if (cacheObserver === observer) cacheObserver = undefined;
+        observer.disconnect();
+        readCache = undefined;
+        seenRows = undefined;
+      };
+    },
     scrollRoot() {
       const first = rows()[0];
       if (!first) throw new CaptureError("empty");
@@ -98,10 +137,19 @@ export function conversationPage(route: ConversationRoute, provider: Provider): 
     },
     observe() {
       if (!scroll.isConnected) throw new CaptureError("target-changed");
+      if (cacheObserver) invalidate(cacheObserver.takeRecords());
       const turns: (ObservedTurn & { element: Element })[] = [];
       const sizes = new Set<number>();
       for (const element of rows()) {
-        const turn = provider.read(element);
+        let cached = readCache?.get(element);
+        if (!cached) {
+          cached = { value: provider.read(element) };
+          if (readCache) {
+            readCache.set(element, cached);
+            seenRows?.add(element);
+          }
+        }
+        const turn = cached.value;
         if (!turn) continue;
         // 連番は発言単位の属性だけを使う。再利用される行番号や質問・回答ペアの番号は数えない。
         const { ordinal = element, ...content } = turn;

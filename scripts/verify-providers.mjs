@@ -62,7 +62,7 @@ const cases = [
         </div>
       </div>
     </div></div>${draft}</main>`,
-    warning: true, expected: question + answer + artifact
+    expected: question + answer + artifact
   },
   {
     service: "ChatGPT", name: "プロジェクト・発言ごとに分かれた画面", url: "https://chatgpt.com/g/g-p-project/c/selected",
@@ -81,7 +81,7 @@ const cases = [
   {
     service: "Gemini", name: "通常・表示中の回答と Canvas", url: gemini,
     html: `<main><infinite-scroller class="chat-history">${geminiPair}</infinite-scroller>${draft}</main>`,
-    warning: true, expected: question + file + answer + "\nReferenced Attachments:\n- File: file\n- Artifact: 図案\n  - Caption: 初版\n"
+    expected: question + file + answer + "\nReferenced Attachments:\n- File: file\n- Artifact: 図案\n  - Caption: 初版\n"
   },
   {
     service: "Gemini", name: "ノートブック・複数アカウント", url: "https://gemini.google.com/u/2/app/1123456789abcdef",
@@ -176,9 +176,15 @@ export async function verifyProviders({ page, open, checkDownload, fileNames }) 
   console.log("OK 会話 ID の相違・専用 AI・生成中・複数の対象候補を除外");
 
   for (const [url, html, selector, attribute] of [
-    [cases[0].url, cases[0].html, "[data-content-search-unit-key$=':assistant']", "data-chatgpt-search-message-ids"],
-    [gemini, `<main>${geminiPair}</main>`, ".presented-response-container", "data-message-id"],
-    [claude, `<main>${claudeRows.replaceAll('aria-setsize="2"', "")}</main>`, "[data-testid=assistant-message]", "data-turn-key"]
+    // ID のない発言を加え、照合できない警告状態にする。
+    [cases[0].url, cases[0].html.replace("</div>\n    </div></div>", '</div><div data-content-search-unit-key="fallback-turn-1:0:user">' +
+      '<div data-user-message-bubble="true">追加の質問</div></div>\n    </div></div>'),
+      "[data-content-search-unit-key$=':assistant']", "data-chatgpt-search-message-ids"],
+    [gemini, `<main>${geminiPair}<user-query><div class="query-text">追加の質問</div></user-query></main>`,
+      ".presented-response-container", "data-message-id"],
+    [claude, `<main>${claudeRows.replaceAll('aria-setsize="2"', "")}` +
+      '<div data-testid="transcript-row"><div data-testid="user-message">追加の質問</div></div></main>',
+      "[data-testid=assistant-message]", "data-turn-key"]
   ]) {
     const switched = await fixture(url, html);
     await switched.click("copy");
@@ -253,16 +259,61 @@ export async function verifyProviders({ page, open, checkDownload, fileNames }) 
     const popup = await open();
     await popup.state("ready");
     await popup.click("copy");
-    await popup.state("warning");
-    assert.match(await popup.text(), /24 件取得/);
-    assert.deepEqual(await popup.evaluate("copies"), []);
-    assert.equal(await page.locator("main").evaluate(el => el.scrollTop), url === gemini ? 607 : 367);
-    await popup.click("partial");
+    // 上端で追加読み込みが止まり、末尾まで重なって観測できたので警告なしで全件扱いになる。
     await popup.state("success");
+    assert.match(await popup.text(), /全 24 件/);
+    assert.equal(await page.locator("main").evaluate(el => el.scrollTop), url === gemini ? 607 : 367);
     const expected = "## Conversation\n\n" + Array.from({ length: 12 }, (_, i) =>
       `### User\n\n質問\n\n${i === 1 ? file : ""}### Assistant\n\n回答 ${i}\n`).join("\n");
     assert.deepEqual(await popup.evaluate("copies"), [expected]);
     await popup.close();
     console.log("OK", url === gemini ? "Gemini 遅延読み込み" : "Claude 仮想リスト", "での再送・添付・発言順・位置復元");
   }
+
+  await page.goto("https://chatgpt.com/c/from-bottom");
+  await page.setContent(`<style>main{height:240px;overflow:auto}
+    section{display:block;height:80px}</style><main></main>`);
+  await page.evaluate(() => {
+    const root = document.querySelector("main");
+    const turn = i => `<section data-turn="${i % 2 ? "assistant" : "user"}" data-testid="conversation-turn-${i}">
+      <div data-message-author-role="${i % 2 ? "assistant" : "user"}" data-message-id="m-${i}">
+        <div class="${i % 2 ? "markdown" : "whitespace-pre-wrap"}">${i % 2 ? "回答 " + i : "質問 " + i}</div>
+      </div></section>`;
+    root.innerHTML = Array.from({ length: 12 }, (_, i) => turn(i + 8)).join("");
+    let expanded = 0;
+    let olderStage = 0;
+    let loadingOlder = false;
+    const expandTargets = [...root.querySelectorAll("section")].slice(0, 6);
+    root.scrollTop = root.scrollHeight - root.clientHeight;
+    root.addEventListener("scroll", () => {
+      // 上方向スクロール中の高さ展開による scrollTop 押し戻しを模擬する。
+      if (expanded < expandTargets.length && root.scrollTop > 0) {
+        const el = expandTargets[expandTargets.length - 1 - expanded++];
+        el.style.height = "320px";
+        root.scrollTop += 240;
+      }
+      // aria-busy なしで上端到達後に過去発言を 2 段階に分けて遅延追加する。
+      if (root.scrollTop !== 0 || olderStage >= 2 || loadingOlder) return;
+      loadingOlder = true;
+      setTimeout(() => {
+        const start = olderStage === 0 ? 4 : 0;
+        const batch = Array.from({ length: 4 }, (_, i) => turn(start + i)).join("");
+        const beforeHeight = root.scrollHeight;
+        root.insertAdjacentHTML("afterbegin", batch);
+        if (olderStage === 0) root.scrollTop += root.scrollHeight - beforeHeight;
+        olderStage++;
+        loadingOlder = false;
+      }, 150);
+    });
+  });
+  const chatgptBottom = await open();
+  await chatgptBottom.state("ready");
+  await chatgptBottom.click("copy");
+  await chatgptBottom.state("success");
+  assert.match(await chatgptBottom.text(), /全 20 件/);
+  const chatgptExpected = "## Conversation\n\n" + Array.from({ length: 20 }, (_, i) =>
+    `### ${i % 2 ? "Assistant" : "User"}\n\n${i % 2 ? "回答 " + i : "質問 " + i}\n`).join("\n");
+  assert.deepEqual(await chatgptBottom.evaluate("copies"), [chatgptExpected]);
+  await chatgptBottom.close();
+  console.log("OK ChatGPT 下からの読み込み（高さ展開・aria-busy なしの遅延追加）");
 }

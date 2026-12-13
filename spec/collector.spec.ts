@@ -37,14 +37,25 @@ describe("Conversation Turn の照合", () => {
     expect(result.turns.map(t => t.markdown)).toEqual(["同じ質問", "回答2"]);
   });
 
-  it("安定した ID だけなら前後の重なりで並べ、全件扱いしない", () => {
+  it("安定した ID だけでも、先頭・末尾に到達し前後の重なりで一列につながれば全件扱いにする", () => {
     const result = collect(
       { turns: [idOnly(3), idOnly(4)], atEnd: true },
       { turns: [idOnly(1), idOnly(2)], atStart: true },
       { turns: [idOnly(2), idOnly(3)] }
     );
     expect(result.turns.map(t => t.markdown)).toEqual(["同じ質問", "回答2", "同じ質問", "回答4"]);
-    expect(result.reasons).toEqual(["unknown-total", "unknown-positions"]);
+    expect(result.reasons).toEqual([]);
+  });
+
+  it("走査で確かめた先頭・末尾への到達も全件判定に使う", () => {
+    const windows = [{ turns: [idOnly(3), idOnly(4)] }, { turns: [idOnly(2), idOnly(3)] }, { turns: [idOnly(1), idOnly(2)] }];
+    const reached = new TurnCollector();
+    for (const window of windows) reached.observe(window);
+    expect(reached.finish(undefined, { start: true, end: true }).reasons).toEqual([]);
+    const unreached = new TurnCollector();
+    for (const window of windows) unreached.observe(window);
+    expect(unreached.finish(undefined, { start: false, end: true }).reasons)
+      .toEqual(["unknown-start", "unknown-total", "unknown-positions"]);
   });
 
   it("順序の決められない発言列は最も多く同時に観測できた範囲に限る", () => {
@@ -76,12 +87,12 @@ describe("全件判定", () => {
   it.each([
     [{ ...full, atStart: undefined }, "unknown-start"],
     [{ ...full, atEnd: false }, "unknown-end"],
-    [{ ...full, total: undefined }, "unknown-total"],
+    [{ ...full, total: undefined, atStart: undefined }, "unknown-total"],
     [{ ...full, total: 2 }, "inconsistent-total"],
     [{ ...full, total: -1 }, "inconsistent-total"],
     [{ ...full, total: 4 }, "gap"],
     [{ ...full, turns: [row(1), row(3)] }, "gap"],
-    [{ ...full, turns: [idOnly(1), idOnly(2), idOnly(3)] }, "unknown-positions"]
+    [{ ...full, atEnd: undefined, turns: [idOnly(1), idOnly(2), idOnly(3)] }, "unknown-positions"]
   ] as const)("証拠が欠けた場合は警告する %o", (window, reason) => {
     expect(collect(window).reasons).toContain(reason);
   });

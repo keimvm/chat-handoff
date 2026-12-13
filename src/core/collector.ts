@@ -85,23 +85,9 @@ export class TurnCollector {
     if (snapshot.length > this.largest.length) this.largest = snapshot;
   }
 
-  finish(stop?: "stalled" | "timeout") {
+  finish(stop?: "stalled" | "timeout", reached?: { start: boolean; end: boolean }) {
     if (!this.count) throw new CaptureError("empty");
-    const reasons: Warning[] = [];
-    if (stop) reasons.push(stop);
-    if (!this.start) reasons.push("unknown-start");
-    if (!this.end) reasons.push("unknown-end");
     const positions = [...this.byPosition.keys()].sort((a, b) => a - b);
-    const highest = positions.at(-1) ?? 0;
-    if (this.inconsistent || (this.total && Math.max(this.count, highest) > this.total)) {
-      reasons.push("inconsistent-total");
-    } else if (!this.total) {
-      reasons.push("unknown-total");
-    }
-    if (positions.length !== this.count) reasons.push("unknown-positions");
-    if (positions.some((position, index) => position !== index + 1) ||
-        (this.total && this.count < this.total)) reasons.push("gap");
-
     // 各観測の前後関係に、離れた画面間でも比較できる通し番号の順序を加える。
     let previous: Entry | undefined;
     for (const position of positions) {
@@ -110,6 +96,25 @@ export class TurnCollector {
       previous = entry;
     }
     const ordered = orderEntries(this.entries);
+    const start = this.start || !!reached?.start;
+    const end = this.end || !!reached?.end;
+    // 順序が一通りに決まるのは、隣り合う発言がすべて同じ画面で並んで観測された場合に限る。
+    // 先頭・末尾にも到達していれば、総数や通し番号がなくても途中の連続性を確認できたとみなす。
+    const linked = !!ordered && !this.unidentified && start && end;
+
+    const reasons: Warning[] = [];
+    if (stop) reasons.push(stop);
+    if (!start) reasons.push("unknown-start");
+    if (!end) reasons.push("unknown-end");
+    const highest = positions.at(-1) ?? 0;
+    if (this.inconsistent || (this.total && Math.max(this.count, highest) > this.total)) {
+      reasons.push("inconsistent-total");
+    } else if (!this.total && !linked) {
+      reasons.push("unknown-total");
+    }
+    if (positions.length !== this.count && !linked) reasons.push("unknown-positions");
+    if (positions.some((position, index) => position !== index + 1) ||
+        (this.total && this.count < this.total)) reasons.push("gap");
     if (!ordered || this.unidentified) reasons.push("single-window");
     return { turns: ordered && !this.unidentified ? ordered : this.largest, reasons };
   }
