@@ -1,0 +1,63 @@
+import { setTimeout as wait } from "node:timers/promises";
+
+export async function until(check, label) {
+  const end = Date.now() + 5000;
+  do {
+    const value = await check();
+    if (value) return value;
+    await wait(25);
+  } while (Date.now() < end);
+  throw new Error(label);
+}
+
+// アクションのポップアップは Playwright の通常のタブ一覧には含まれない。
+export async function openPopup(browser, id, targetId) {
+  await browser.send("Extensions.triggerAction", { id, targetId });
+  const popup = await until(async () =>
+    (await browser.send("Target.getTargets")).targetInfos.find(t => t.url === `chrome-extension://${id}/popup.html`),
+    "ポップアップが起動しない");
+  const { sessionId } = await browser.send("Target.attachToTarget", { targetId: popup.targetId });
+  let sequence = 0;
+  function evaluate(expression) {
+    const request = ++sequence;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => done(new Error("ポップアップの応答なし")), 5000);
+      function done(error, value) {
+        clearTimeout(timer);
+        browser.off("Target.receivedMessageFromTarget", onData);
+        if (error) reject(error);
+        else resolve(value);
+      }
+      function onData(event) {
+        if (event.sessionId !== sessionId) return;
+        const message = JSON.parse(event.message);
+        if (message.id !== request) return;
+        if (message.error || message.result.exceptionDetails) return done(new Error("ポップアップの操作に失敗"));
+        done(null, message.result.result.value);
+      }
+      browser.on("Target.receivedMessageFromTarget", onData);
+      browser.send("Target.sendMessageToTarget", {
+        sessionId, message: JSON.stringify({ id: request, method: "Runtime.evaluate",
+          params: { expression, returnByValue: true, awaitPromise: true } })
+      }).catch(done);
+    });
+  }
+  const state = async expected => until(async () =>
+    (await evaluate("document.getElementById('status')?.dataset.state")) === expected, "期待する状態に遷移しない " + expected);
+  await until(async () => evaluate("['ready','error'].includes(document.getElementById('status')?.dataset.state)"), "初期判定");
+  await evaluate(`window.copies = [];
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async text => {
+      if (window.deny) throw new Error("private-marker");
+      window.copies.push(text);
+    } } });`);
+  return {
+    evaluate, state,
+    click: button => evaluate(`document.getElementById("${button}").click()`),
+    text: () => evaluate("document.body.innerText"),
+    async close() {
+      await browser.send("Target.closeTarget", { targetId: popup.targetId });
+      await until(async () => !(await browser.send("Target.getTargets")).targetInfos.some(t => t.targetId === popup.targetId),
+        "ポップアップが閉じない");
+    }
+  };
+}
