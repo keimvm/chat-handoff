@@ -2,6 +2,7 @@
   "name": "chat-handoff",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "Manifest V3 extension for exporting one Target Conversation as Markdown.",
   "packageManager": "pnpm@11.2.2",
   "scripts": {
