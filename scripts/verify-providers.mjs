@@ -1,0 +1,268 @@
+import assert from "node:assert/strict";
+
+// 実際の会話、識別子や署名付き URL を含まない模擬 DOM。
+const gemini = "https://gemini.google.com/app/0123456789abcdef";
+const claude = "https://claude.ai/chat/10000000-0000-4000-8000-000000000001";
+const question = "## Conversation\n\n### User\n\n質問\n\n";
+const answer = "### Assistant\n\n回答\n";
+const file = "Referenced Attachments:\n- File: 資料.pdf\n\n";
+const artifact = "\nReferenced Attachments:\n- Artifact: 図案\n  - Caption: 初版\n";
+const link = '<a href="https://example.invalid/source">出典</a>';
+const draft = '<div contenteditable="true">private-marker</div>';
+const geminiPair = `
+  <div class="conversation-container" id="a000000000000001">
+    <user-query><div class="query-text"><span class="cdk-visually-hidden">private-marker</span><p>質問</p></div>
+      <div class="file-preview-container"><a href="https://example.invalid/private-marker">資料.pdf</a></div>
+    </user-query>
+    <model-response>
+      <div class="old-response"><message-content>private-marker</message-content></div>
+      <div class="presented-response-container" data-message-id="a1">
+        <thinking-overlay>private-marker</thinking-overlay>
+        <structured-content-container class="model-response-text">
+          <message-content><p>回答</p>
+            <file-preview><a href="https://example.invalid/private-marker">https://example.invalid/private-marker</a></file-preview>
+          </message-content>
+        </structured-content-container>
+        <div data-test-id="canvas-card" title="図案"><span class="artifact-description">初版</span><pre>private-marker</pre></div>
+      </div>
+    </model-response>
+  </div>`;
+const claudeRows = `
+  <div data-testid="transcript-row" data-index="0">
+    <div role="article" aria-posinset="1" aria-setsize="2">
+      <div data-turn-key="turn-u"><div data-testid="user-message">質問</div></div>
+      <div data-testid="file-thumbnail"><h3>資料.pdf</h3><button>private-marker</button></div>
+    </div>
+  </div>
+  <div data-testid="transcript-row" data-index="1">
+    <div role="article" aria-posinset="2" aria-setsize="2">
+      <div data-testid="assistant-message" data-is-streaming="false" data-turn-key="turn-a">
+        <h3 class="sr-only">private-marker</h3>
+        <div data-testid="thinking-block"><div class="prose">private-marker</div></div>
+        <div class="prose"><div class="standard-markdown"><p>回答</p></div></div>
+        <button data-testid="artifact-block"><span data-testid="artifact-title">図案</span>
+          <span data-testid="artifact-description">初版</span><code>private-marker</code></button>
+      </div>
+    </div>
+  </div>`;
+
+const cases = [
+  {
+    service: "ChatGPT", name: "通常・質問と回答が同じ枠にある画面", url: "https://chatgpt.com/c/current",
+    html: `<main><div data-app-action-timeline-scroll role="presentation"><section data-turn="user">private-marker</section></div>
+      <div data-app-action-timeline-scroll role="region"><div data-chatgpt-conversation-selection-target="current">
+      <div data-turn-key="pair">
+        <div data-content-search-unit-key="fallback-turn-0:0:user" data-chatgpt-search-message-ids="u1">
+          <div data-user-message-bubble="true">質問</div><button>private-marker</button>
+        </div>
+        <div data-content-search-unit-key="fallback-turn-0:1:assistant" data-chatgpt-search-message-ids="a1 a1">
+          <div data-response-body><div data-dil-response>回答</div></div>
+          <div data-writing-block><span data-testid="writing-block-header-surface">図案</span>
+            <div class="artifact-description">初版</div><div class="markdown">private-marker</div></div>
+        </div>
+      </div>
+    </div></div>${draft}</main>`,
+    warning: true, expected: question + answer + artifact
+  },
+  {
+    service: "ChatGPT", name: "プロジェクト・発言ごとに分かれた画面", url: "https://chatgpt.com/g/g-p-project/c/selected",
+    html: `<main><section data-turn="user" aria-posinset="1" aria-setsize="2">
+        <div data-message-author-role="user" data-message-id="u"><div class="whitespace-pre-wrap">質問</div></div>
+        <a data-testid="file-attachment" href="https://example.invalid/private-marker">資料.pdf</a>
+      </section>
+      <section data-turn="assistant" aria-posinset="2" aria-setsize="2">
+        <div hidden data-message-author-role="assistant">private-marker</div>
+        <div data-message-author-role="assistant" data-message-id="a"><div class="markdown"><p>回答${link}</p></div></div>
+        <div class="markdown">private-marker</div><div class="avatar"><img alt="private-marker"></div>
+        <div data-testid="message-actions">private-marker</div>
+      </section><aside><section data-turn="user">private-marker</section></aside></main>`,
+    expected: question + file + "### Assistant\n\n回答[出典](https://example.invalid/source)\n"
+  },
+  {
+    service: "Gemini", name: "通常・表示中の回答と Canvas", url: gemini,
+    html: `<main><infinite-scroller class="chat-history">${geminiPair}</infinite-scroller>${draft}</main>`,
+    warning: true, expected: question + file + answer + "\nReferenced Attachments:\n- File: file\n- Artifact: 図案\n  - Caption: 初版\n"
+  },
+  {
+    service: "Gemini", name: "ノートブック・複数アカウント", url: "https://gemini.google.com/u/2/app/1123456789abcdef",
+    html: `<main><section data-test-id="notebook-sources"><user-query>private-marker</user-query></section>
+      <div id="chat-history">
+        <user-query aria-posinset="1" aria-setsize="2"><div class="file-preview-container"></div><div class="query-text">質問</div></user-query>
+        <model-response aria-posinset="2" aria-setsize="2"><message-content>回答</message-content>
+          <sources-list>private-marker</sources-list></model-response>
+      </div><aside>private-marker</aside></main>`,
+    expected: question + answer
+  },
+  {
+    service: "Gemini", name: "読み上げ用の見出しがある質問", url: gemini,
+    html: `<main><div id="chat-history"><user-query><div class="query-text">
+        <h5 class="cdk-visually-hidden">private-marker</h5>
+        <p class="query-text-line" aria-hidden="true">質問</p>
+        <p class="query-text-line" aria-hidden="true" style="display:none">private-marker</p>
+        <span aria-hidden="true">private-marker</span>
+      </div></user-query>
+      <model-response><message-content>回答<p aria-hidden="true">private-marker</p></message-content></model-response>
+    </div></main>`, warning: true, expected: question + answer
+  },
+  {
+    service: "Claude", name: "会話と空のスクロールパネルが並ぶ画面", url: claude,
+    html: `<main><div data-testid="pane-scroller">private-marker</div></main>
+      <main><div data-autoscroll-container><div role="feed">${claudeRows}</div></div></main>`,
+    expected: question + file + answer + artifact
+  },
+  {
+    service: "Claude", name: "通常・旧形式", url: claude,
+    html: `<main><div data-test-render-count="1"><div data-testid="user-message">質問</div>
+      <img alt="サンプル" title="写真" src="https://example.invalid/private-marker"></div>
+      <div data-test-render-count="2"><div class="font-claude-response"><div class="font-claude-response-body">
+        <p>回答</p><pre><code class="language-js">foo();</code></pre></div></div></div>${draft}</main>`,
+    warning: true, expected: question + "Referenced Attachments:\n- Image: 写真\n  - Alt text: サンプル\n\n" +
+      answer + "\n```js\nfoo();\n```\n"
+  },
+  {
+    service: "Claude", name: "プロジェクト・選択中のスレッドと Artifacts", url: claude.slice(0, -1) + "2",
+    html: `<main><div data-testid="project-knowledge">private-marker</div>
+      <div role="feed" data-thread-id="other"><div data-testid="user-message">private-marker</div></div>
+      <div role="feed" data-active="true" data-thread-id="selected">${claudeRows}</div>
+      <div data-testid="artifact-panel">private-marker</div></main>`,
+    expected: question + file + answer + artifact
+  }
+];
+
+export async function verifyProviders({ page, open, checkDownload, fileNames }) {
+  async function fixture(url, html) {
+    await page.goto(url + "?key=private-marker");
+    await page.setContent('<meta charset="utf-8">' + html);
+    return open();
+  }
+  for (const { service, name, url, html, warning, expected } of cases) {
+    const popup = await fixture(url, html);
+    await popup.state("ready");
+    assert.equal(await popup.evaluate("document.getElementById('service').textContent"), service);
+    for (const action of ["copy", "save"]) {
+      const before = (await fileNames()).length;
+      await popup.click(action);
+      if (warning) {
+        await popup.state("warning");
+        assert.equal((await fileNames()).length, before);
+        if (action === "copy") assert.deepEqual(await popup.evaluate("copies"), []);
+        await popup.click("partial");
+      }
+      await popup.state("success");
+      assert.deepEqual(await popup.evaluate("copies"), [expected]);
+      if (action === "save") await checkDownload(before + 1, service, url, expected);
+    }
+    await popup.close();
+    console.log("OK", service, name);
+  }
+
+  for (const [url, html, reason] of [
+    [cases[0].url, cases[0].html.replace('target="current"', 'target="other"'), /切り替わりました/],
+    [cases[0].url, cases[0].html.replace('<main>', '<main data-gpt-id="g-custom">'), /特定できません/],
+    [gemini, `<main data-gem-id="custom">${geminiPair}</main>`, /特定できません/],
+    [gemini, `<main><model-response><response-container>回答1</response-container>
+      <response-container>回答2</response-container></model-response></main>`, /特定できません/],
+    [gemini, `<main>${geminiPair}<button aria-label="Stop response"></button></main>`, /生成中/],
+    [claude, `<main><div role="feed">${claudeRows}</div><div role="feed">${claudeRows}</div></main>`, /特定できません/],
+    [claude, `<main><div data-thread-id="one">${claudeRows}</div><div data-thread-id="two">${claudeRows}</div></main>`, /特定できません/],
+    [claude, `<main>${claudeRows.replace('data-is-streaming="false"', 'data-is-streaming="true"')}</main>`, /生成中/]
+  ]) {
+    const popup = await fixture(url, html);
+    await popup.state("error");
+    assert.match(await popup.text(), reason);
+    assert.equal(await popup.evaluate("document.getElementById('actions').hidden"), true);
+    await popup.close();
+  }
+  console.log("OK 会話 ID の相違・専用 AI・生成中・複数の対象候補を除外");
+
+  for (const [url, html, selector, attribute] of [
+    [cases[0].url, cases[0].html, "[data-content-search-unit-key$=':assistant']", "data-chatgpt-search-message-ids"],
+    [gemini, `<main>${geminiPair}</main>`, ".presented-response-container", "data-message-id"],
+    [claude, `<main>${claudeRows.replaceAll('aria-setsize="2"', "")}</main>`, "[data-testid=assistant-message]", "data-turn-key"]
+  ]) {
+    const switched = await fixture(url, html);
+    await switched.click("copy");
+    await switched.state("warning");
+    await page.locator(selector).evaluate((selected, key) => {
+      selected.setAttribute(key, "a2");
+      selected.textContent = "回答の再生成";
+    }, attribute);
+    await switched.click("partial");
+    await switched.state("error");
+    assert.deepEqual(await switched.evaluate("copies"), []);
+    assert.match(await switched.text(), /切り替わりました/);
+    await switched.close();
+  }
+  console.log("OK 3 サービスで警告表示中の回答変更を検出");
+
+  const threads = await fixture(claude, `<main><div role="feed" data-active="true" data-thread-id="one">${claudeRows}</div>
+    <div role="feed" data-thread-id="two"><div data-testid="assistant-message" data-is-streaming="true">private-marker</div></div></main>`);
+  await threads.state("ready");
+  await threads.click("copy");
+  await threads.state("success");
+  assert.deepEqual(await threads.evaluate("copies"), [question + file + answer + artifact]);
+  await page.evaluate(() => { document.querySelector("[data-active]").dataset.threadId = "three"; });
+  await threads.click("copy");
+  await threads.state("error");
+  assert.deepEqual(await threads.evaluate("copies"), [question + file + answer + artifact]);
+  await threads.close();
+  console.log("OK 別スレッドの生成状態を分離し、Claude のスレッド変更を検出");
+
+  for (const url of [gemini, claude]) {
+    await page.goto(url);
+    await page.setContent(`<style>main{height:240px;overflow:auto;overflow-anchor:none}
+      user-query,model-response{display:block;height:60px}</style><main></main>`);
+    await page.evaluate(isGemini => {
+      const root = document.querySelector("main");
+      if (isGemini) {
+        root.id = "chat-history";
+        const pair = i => `<div class="conversation-container" id="${String(i).padStart(16, "0")}">
+          <user-query><div class="query-text">質問</div>
+            ${i === 1 ? '<file-preview><span class="file-name">資料.pdf</span></file-preview>' : ""}
+          </user-query>
+          <model-response><message-content>回答 ${i}</message-content></model-response></div>`;
+        root.innerHTML = Array.from({ length: 10 }, (_, i) => pair(i + 2)).join("");
+        function loadOlder() {
+          if (root.scrollTop !== 0) return;
+          root.removeEventListener("scroll", loadOlder);
+          root.setAttribute("aria-busy", "true");
+          setTimeout(() => {
+            root.insertAdjacentHTML("afterbegin", pair(0) + pair(1));
+            root.removeAttribute("aria-busy");
+          }, 150);
+        }
+        root.addEventListener("scroll", loadOlder);
+      } else {
+        root.setAttribute("role", "feed");
+        root.innerHTML = '<section style="height:1440px;position:relative"></section>';
+        function render() {
+          const first = Math.floor(root.scrollTop / 60);
+          root.firstElementChild.innerHTML = Array.from({ length: Math.min(5, 24 - first) }, (_, index) => {
+            const i = first + index;
+            return `<div data-testid="transcript-row" data-index="${index}" style="position:absolute;top:${i * 60}px;height:60px">
+              <div data-turn-key="id-${i}" data-testid="${i % 2 ? "assistant" : "user"}-message">
+                ${i % 2 ? "回答 " + Math.floor(i / 2) : "質問"}
+              </div>${i === 2 ? '<div data-testid="file-thumbnail"><h3>資料.pdf</h3></div>' : ""}</div>`;
+          }).join("");
+        }
+        root.addEventListener("scroll", render);
+        render();
+      }
+      root.scrollTop = 367;
+    }, url === gemini);
+    const popup = await open();
+    await popup.state("ready");
+    await popup.click("copy");
+    await popup.state("warning");
+    assert.match(await popup.text(), /24 件取得/);
+    assert.deepEqual(await popup.evaluate("copies"), []);
+    assert.equal(await page.locator("main").evaluate(el => el.scrollTop), url === gemini ? 607 : 367);
+    await popup.click("partial");
+    await popup.state("success");
+    const expected = "## Conversation\n\n" + Array.from({ length: 12 }, (_, i) =>
+      `### User\n\n質問\n\n${i === 1 ? file : ""}### Assistant\n\n回答 ${i}\n`).join("\n");
+    assert.deepEqual(await popup.evaluate("copies"), [expected]);
+    await popup.close();
+    console.log("OK", url === gemini ? "Gemini 遅延読み込み" : "Claude 仮想リスト", "での再送・添付・発言順・位置復元");
+  }
+}

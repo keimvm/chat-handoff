@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Chat Handoff</title>
+    <link rel="stylesheet" href="./popup.css">
+  </head>
+  <body>
+    <header>
+      <img id="logo" alt="" width="32" height="32">
+      <h1>Chat Handoff</h1>
+      <span id="service" hidden></span>
+    </header>
+    <main>
+      <section role="status" aria-live="polite" aria-atomic="true" id="status" data-state="checking">
+        <h2 id="statusLabel">会話を確認しています…</h2>
+        <p id="statusDetail"></p>
+        <p id="restore" hidden>元の発言を見つけられなかったため、スクロール位置だけを戻しました。</p>
+      </section>
+      <div id="actions" hidden>
+        <button id="copy" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/></svg>
+          Markdown をコピー
+        </button>
+        <button id="save" class="secondary" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M3 16v3a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3"/></svg>
+          .md を保存
+        </button>
+      </div>
+      <div id="warning" hidden>
+        <button id="retry" type="button">再試行</button>
+        <button id="partial" class="secondary" type="button"></button>
+      </div>
+      <button id="recover" type="button" hidden>取得した内容を .md で保存</button>
+      <dl id="trace" hidden>
+        <dt>Trace ID</dt><dd id="traceId"></dd>
+        <dt>Stage</dt><dd id="traceStage"></dd>
+      </dl>
+    </main>
+    <script type="module" src="./popup.ts"></script>
+  </body>
+</html>

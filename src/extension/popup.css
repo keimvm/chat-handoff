@@ -1,0 +1,49 @@
+:root {
+  color-scheme: light dark;
+  font: 14px/1.6 system-ui, sans-serif;
+  color: light-dark(#182126, #eff4f5);
+  background: light-dark(#fff, #191e24);
+  --muted: light-dark(#58656c, #b4c2ca);
+  --line: light-dark(#d9e1e3, #414d54);
+  --accent: light-dark(#006e70, #72dfd5);
+}
+
+[hidden] { display: none !important; }
+body { margin: 0; width: 356px; font-size: 14px; }
+#logo { border-radius: 7px; }
+header { display: flex; align-items: center; gap: 10px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+h1, h2, p, dl, dd { margin: 0; }
+h1 { font-size: 17px; letter-spacing: -.4px; }
+#service { margin-left: auto; font-weight: 600; color: var(--muted); font-size: 12px; }
+main { display: grid; gap: 18px; padding: 20px; }
+h2 { display: flex; gap: 9px; align-items: center; font-size: 16px; line-height: 1.5; }
+h2::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+[data-state="warning"] h2::before { background: #dc8a0a; }
+[data-state="error"] h2::before { background: #e75d53; }
+[data-state="checking"] h2::before {
+  background: none;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { h2::before { animation: none !important; } }
+p { font-size: 13px; color: var(--muted); margin-top: 7px; line-break: strict; }
+p:empty { display: none; }
+#actions, #warning { display: grid; gap: 9px; }
+button {
+  display: flex; justify-content: center; align-items: center; gap: 8px;
+  font: inherit; font-weight: 650; min-height: 43px;
+  color: light-dark(white, #102629); background: var(--accent);
+  border: 1px solid transparent; border-radius: 10px; cursor: pointer;
+}
+button.secondary { color: inherit; border-color: var(--line); background: transparent; }
+button:hover { filter: brightness(.93); }
+button.secondary:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
+dl {
+  display: grid; grid-template-columns: max-content 1fr; gap: 3px 16px;
+  border-top: 1px solid var(--line); padding-top: 12px; color: var(--muted); font-size: 12px;
+}
+dd { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }

@@ -1,0 +1,74 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const sizes = [16, 32, 48, 128];
+const permissions = ["activeTab", "clipboardWrite", "scripting"];
+
+export function validateManifest(manifest) {
+  if (manifest?.manifest_version !== 3 || !manifest.name || !manifest.version) {
+    throw new Error("拡張名・バージョン・Manifest V3 の指定が必要です");
+  }
+  if (!Array.isArray(manifest.permissions) || manifest.permissions.length !== permissions.length ||
+      !permissions.every(permission => manifest.permissions.includes(permission)) ||
+      ["host_permissions", "optional_host_permissions", "optional_permissions", "content_scripts"].some(key => key in manifest)) {
+    throw new Error("許可されていない権限または静的なスクリプト登録があります");
+  }
+  if (manifest.action?.default_popup !== "popup.html" || manifest.background?.service_worker !== "worker.js" ||
+      manifest.background.type !== "module") {
+    throw new Error("ポップアップまたはワーカーの設定が不正です");
+  }
+  for (const icons of [manifest.icons, manifest.action.default_icon]) {
+    for (const size of sizes) {
+      if (icons?.[size] !== `icons/icon-${size}.png`) throw new Error(`アイコンの指定が不正です (${size}px)`);
+    }
+  }
+}
+
+export function validateDistribution(dir) {
+  const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+  validateManifest(manifest);
+  for (const size of sizes) {
+    const file = manifest.icons[size];
+    const header = readFileSync(join(dir, file)).subarray(0, 24);
+    if (header.length < 24 || header.toString("hex", 0, 8) !== "89504e470d0a1a0a" ||
+        header.toString("ascii", 12, 16) !== "IHDR" || header.readUInt32BE(16) !== size || header.readUInt32BE(20) !== size) {
+      throw new Error(`PNG 形式または寸法が不正です (${file})`);
+    }
+  }
+  const popup = readFileSync(join(dir, "popup.html"), "utf8");
+  if (!popup.includes('src="/popup.js"')) throw new Error("ポップアップのスクリプトが未指定です");
+  const assets = Array.from(popup.matchAll(/(?:src|href)="\/([^"]+)"/g), match => match[1]);
+  for (const file of ["content.js", "worker.js", ...assets]) {
+    if (!existsSync(join(dir, file))) throw new Error(`配布ファイルがありません (${file})`);
+  }
+}
+
+export function validatePrivacy(file, source) {
+  if (/\bfetch\s*\(|\bXMLHttpRequest\b|\bnavigator\.sendBeacon\s*\(/.test(source)) {
+    throw new Error(`外部送信 API は使用できません (${file})`);
+  }
+  if (/\b(chrome\.storage|localStorage|sessionStorage|indexedDB|caches)\b/.test(source)) {
+    throw new Error(`永続保存 API は使用できません (${file})`);
+  }
+}
+
+export function validateFiles(root) {
+  for (const dir of ["src", "dist", "scripts", "spec", ".build"]) {
+    for (const file of readdirSync(join(root, dir), { recursive: true })) {
+      const path = join(root, dir, file);
+      if (/\.m?js$/.test(file)) execFileSync(process.execPath, ["--check", path], { stdio: "inherit" });
+      if ((dir === "src" || dir === "dist") && /\.[cm]?[jt]s$/.test(file)) {
+        validatePrivacy(path, readFileSync(path, "utf8"));
+      }
+    }
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const root = resolve(import.meta.dirname, "..");
+  validateDistribution(join(root, "dist"));
+  validateFiles(root);
+  console.log("配布物・構文・プライバシー検査に合格しました。");
+}
