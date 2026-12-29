@@ -30,6 +30,7 @@ try {
   });
   const source = "https://chatgpt.com/g/g-p-example/c/synthetic";
   await context.route("**/*", route => route.fulfill({ contentType: "text/html; charset=utf-8", body: `
+    <title>経過/報告: 要点?</title>
     <main data-branch-id="original" style="height:300px; overflow:auto">
       <article data-testid="conversation-turn-1" data-message-author-role="user" data-message-id="one"
         aria-posinset="1" aria-setsize="2">質問</article>
@@ -46,13 +47,13 @@ try {
   const expected = "## Conversation\n\n### User\n\n質問\n\n### Assistant\n\n回答\n";
   const fileNames = async () => (await readdir(downloads)).filter(file => /\.(md|zip)$/.test(file));
   const checkedFiles = new Set();
-  async function checkDownload(number, service = "ChatGPT", url = source, body = expected) {
+  async function checkDownload(number, title, service = "ChatGPT", url = source, body = expected) {
     const files = await until(async () => {
       const names = await fileNames();
       return names.length === number && names;
     }, "保存ファイルがない");
     const file = files.find(name => !checkedFiles.has(name));
-    assert.ok(file?.startsWith(service.toLowerCase() + "-conversation-"));
+    assert.equal(file?.replace(/_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d\.md$/, ""), title);
     checkedFiles.add(file);
     const text = await readFile(join(downloads, file), "utf8");
     assert.ok(text.startsWith("# " + service + " Conversation Export\n\n- Source: " + url + "\n- Exported at: "));
@@ -68,10 +69,11 @@ try {
   assert.deepEqual(await popup.evaluate("copies"), [expected]);
   await popup.click("save");
   await popup.state("success");
-  await checkDownload(1);
-  console.log("OK 全件のコピーと .md ファイルの内容");
+  await checkDownload(1, "経過 報告 要点");
+  console.log("OK 全件のコピーと .md ファイルの名前・内容");
 
   await changeTotal(3);
+  await page.evaluate(() => { document.title = "変更後の会話名"; });
   await popup.click("save");
   await popup.state("warning");
   assert.match(await popup.text(), /2 件取得/);
@@ -81,7 +83,7 @@ try {
   await popup.click("partial");
   await popup.state("success");
   assert.match(await popup.text(), /2 件のみ/);
-  await checkDownload(2);
+  await checkDownload(2, "変更後の会話名");
   await popup.click("copy");
   await popup.state("warning");
   assert.deepEqual(await popup.evaluate("copies"), [expected]);
@@ -112,6 +114,7 @@ try {
   popup = await open();
   await popup.state("ready");
   await popup.evaluate("window.deny = true");
+  await page.evaluate(() => { document.title = "コピー失敗"; });
   await worker.evaluate(() => { self.deny = true; });
   await popup.click("copy");
   await popup.state("warning");
@@ -122,7 +125,7 @@ try {
   await page.evaluate(() => { document.querySelector("article").textContent = "再取得禁止"; });
   await popup.click("recover");
   await popup.state("success");
-  await checkDownload(3);
+  await checkDownload(3, "コピー失敗");
   console.log("OK コピー失敗時の部分保存と診断情報");
 
   await changeTotal(2);

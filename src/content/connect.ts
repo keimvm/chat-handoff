@@ -41,7 +41,8 @@ if (!scope.handoffListening) {
           finishing = scan;
           const result = await scan;
           if (result.state === "abort") throw new CaptureError(result.reason);
-          return result;
+          // 対象の照合直後に読む。タブ API の名前は、無題のページで URL になることがある。
+          return { ...result, title: document.title };
         }
         case "prepare": return engine.prepare(command.id, command.partial ? "accept-partial" : undefined);
         case "read": return engine.readChunk(command.id, command.offset);

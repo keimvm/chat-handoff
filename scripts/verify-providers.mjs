@@ -199,13 +199,13 @@ const cases = [
 
 export async function verifyProviders({ page, open, checkDownload, fileNames }) {
   await verifyChatGPTCapture(page, open);
-  async function fixture(url, html) {
+  async function fixture(url, html, title = "") {
     await page.goto(url + "?key=private-marker");
-    await page.setContent('<meta charset="utf-8">' + html);
+    await page.setContent(`<meta charset="utf-8"><title>${title}</title>` + html);
     return open();
   }
   for (const { service, name, url, html, warning, expected, turns } of cases) {
-    const popup = await fixture(url, html);
+    const popup = await fixture(url, html, name + " - " + (service === "Gemini" ? "Google Gemini" : service));
     await popup.state("ready");
     assert.equal(await popup.evaluate("document.getElementById('service').textContent"), service);
     for (const action of ["copy", "save"]) {
@@ -220,7 +220,7 @@ export async function verifyProviders({ page, open, checkDownload, fileNames }) 
       await popup.state("success");
       assert.deepEqual(await popup.evaluate("copies"), [expected]);
       if (action === "save") {
-        const markdown = await checkDownload(before + 1, service, url, expected);
+        const markdown = await checkDownload(before + 1, name, service, url, expected);
         if (turns) {
           const status = await popup.evaluate("document.getElementById('statusDetail').textContent");
           const result = evaluateExport(markdown, { source: url, status, turns });

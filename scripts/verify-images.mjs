@@ -40,11 +40,13 @@ export async function verifyImages({ page, open, downloads }) {
     const name = await until(async () => (await files()).find(file => !original.has(file) && file.endsWith(extension)),
       "保存結果がない " + extension);
     original.add(name);
-    assert.match(name, /^chatgpt-conversation-/);
+    assert.ok(name.startsWith(`画像 ${number}_`));
     return readFile(join(downloads, name));
   }
 
-  const fixture = (question, answer) => page.setContent(`
+  // 試験用の保存先では同名のファイルが上書きされるため、画面ごとに会話名を変える。
+  let number = 0;
+  const fixture = (question, answer) => page.setContent(`<title>画像 ${++number}</title>
     <main><section data-turn="user" data-message-id="u"><div class="whitespace-pre-wrap">質問</div>${question}</section>
       <section data-turn="assistant" data-message-id="a"><div class="markdown"><p>回答</p>${answer}
         <img alt="" width="16" height="16" src="${red}"><img hidden alt="private-marker" src="${red}">

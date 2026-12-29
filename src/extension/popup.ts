@@ -167,7 +167,7 @@ function scope(report: Report) {
 
 async function save(report: Report, body: string, files: Uint8Array[] = []) {
   stage = "save";
-  const download = prepareDownload(body, conversation.service, conversation.source, files);
+  const download = prepareDownload(body, conversation.service, conversation.source, report.title, files);
   if (files.length) await verify(report);
   if (closed) return;
   stage = "save";

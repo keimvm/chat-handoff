@@ -40,14 +40,18 @@ export function validCommand(value: unknown): value is Command {
   }
 }
 
-export function captureReport(value: unknown): Exclude<CaptureResult, { state: "abort" }> {
+export function captureReport(value: unknown): Exclude<CaptureResult, { state: "abort" }> & { title: string } {
   if (!record(value) || !integer(value.id) || !integer(value.count) || typeof value.restored !== "boolean" ||
+      typeof value.title !== "string" ||
       (value.state !== "complete" && value.state !== "warning") || !Array.isArray(value.reasons) ||
       !value.reasons.every(reason => warnings.includes(reason)) ||
       (value.state === "warning") !== (value.reasons.length > 0)) {
     throw new CaptureError("invalid-transfer");
   }
-  return { state: value.state, count: value.count, id: value.id, restored: value.restored, reasons: value.reasons };
+  return {
+    state: value.state, count: value.count, id: value.id, restored: value.restored, reasons: value.reasons,
+    title: value.title
+  };
 }
 
 export function fromPopup(port: chrome.runtime.Port, channel: string) {
