@@ -37,7 +37,7 @@ export interface Observation<T extends ObservedTurn = ObservedTurn> {
 
 export const warnings = [
   "unknown-start", "unknown-end", "unknown-total", "inconsistent-total",
-  "unknown-positions", "gap", "single-window", "stalled", "timeout"
+  "unknown-positions", "gap", "single-window", "stalled", "timeout", "missing-diagram"
 ] as const;
 export type Warning = typeof warnings[number];
 

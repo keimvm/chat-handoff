@@ -12,6 +12,7 @@ function warningDetail(reasons: Warning[]) {
   const parts: string[] = [];
   if (reasons.includes("timeout")) parts.push("制限時間に達しました。");
   if (reasons.includes("stalled")) parts.push("読み込みが止まりました。");
+  if (reasons.includes("missing-diagram")) parts.push("一部の図のソースコードを取得できませんでした。");
   if (reasons.includes("single-window")) {
     parts.push("発言を照合できず、一度に表示された範囲だけを取得しました。");
   } else {

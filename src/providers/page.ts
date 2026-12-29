@@ -1,4 +1,4 @@
-import type { ConversationPage } from "../content/scan";
+import type { ConversationPage, ScanBlocks } from "../content/scan";
 import { CaptureError } from "../core/conversation";
 import type { ObservedTurn, Target } from "../core/conversation";
 import type { ConversationRoute } from "./routes";
@@ -9,7 +9,9 @@ export interface Provider {
   stop: string;
   exclude: string;
   selectionId?: (root: HTMLElement) => string | undefined;
-  read(row: HTMLElement): (ObservedTurn & { ordinal?: Element }) | null;
+  read(row: HTMLElement, blocks?: ScanBlocks): (ObservedTurn & { ordinal?: Element }) | null;
+  blocks?(): ScanBlocks;
+  loadingHistory?(root: HTMLElement, first: Element): boolean;
   unsupported?: (root: HTMLElement) => boolean;
   answers: (root: HTMLElement) => Iterable<[string, string]>;
 }
@@ -115,6 +117,7 @@ export function conversationPage(route: ConversationRoute, provider: Provider): 
 
   return {
     target,
+    blocks: provider.blocks,
     beginScan() {
       cacheObserver?.disconnect();
       readCache = new WeakMap();
@@ -135,7 +138,7 @@ export function conversationPage(route: ConversationRoute, provider: Provider): 
       scroll = scroller(first);
       return scroll;
     },
-    observe() {
+    observe(blocks) {
       if (!scroll.isConnected) throw new CaptureError("target-changed");
       if (cacheObserver) invalidate(cacheObserver.takeRecords());
       const turns: (ObservedTurn & { element: Element })[] = [];
@@ -143,7 +146,7 @@ export function conversationPage(route: ConversationRoute, provider: Provider): 
       for (const element of rows()) {
         let cached = readCache?.get(element);
         if (!cached) {
-          cached = { value: provider.read(element) };
+          cached = { value: provider.read(element, blocks) };
           if (readCache) {
             readCache.set(element, cached);
             seenRows?.add(element);
@@ -164,6 +167,7 @@ export function conversationPage(route: ConversationRoute, provider: Provider): 
         atEnd: scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 1 &&
           total !== undefined && turns.at(-1)?.position === total || undefined,
         loading: root.getAttribute("aria-busy") === "true" || scroll.getAttribute("aria-busy") === "true" ||
+          (scroll.scrollTop <= 0 && !!turns[0] && !!provider.loadingHistory?.(root, turns[0].element)) ||
           [...root.querySelectorAll("[aria-busy=true]")].some(el => visible(el) && !el.closest(provider.exclude))
       };
     }

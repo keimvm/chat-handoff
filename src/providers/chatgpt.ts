@@ -1,6 +1,7 @@
 import { CaptureError } from "../core/conversation";
 import { chromeElements, readMessage } from "./content";
-import { outermost } from "./page";
+import { outermost, visible } from "./page";
+import { mermaidBlocks } from "./mermaid";
 import type { Provider } from "./page";
 
 const author = "[data-message-author-role]";
@@ -8,7 +9,22 @@ const user = "[data-content-search-unit-key$=':user'], [data-chatgpt-search-unit
 const assistant = "[data-content-search-unit-key$=':assistant'], [data-chatgpt-search-unit-key$=':assistant']";
 const exclude = chromeElements + ", [data-app-action-timeline-scroll][role=presentation], " +
   "[data-testid*=toolbar], [data-testid*=feedback], [data-testid*=composer], " +
-  "[data-testid*=prompt-textarea], [data-testid*=model-switcher], [data-testid=canvas-panel], [data-testid=thinking]";
+  "[data-testid*=prompt-textarea], [data-testid*=model-switcher], [data-testid=canvas-panel], [data-testid=thinking], " +
+  "a[data-testid=chatgpt-citation] img";
+
+// 本文の手前に並ぶ新形式のカード。表示名とボタンのラベルが一致したものだけを採用する。
+function fileCards(row: HTMLElement) {
+  const bubble = row.querySelector("[data-user-message-bubble]");
+  const unit = bubble?.closest("[data-content-search-unit-key]");
+  const cards = unit?.previousElementSibling;
+  if (!unit || !cards || !row.contains(cards)) return [];
+  return outermost(cards, "button[aria-label][aria-busy=false]").filter(button => {
+    const label = button.getAttribute("aria-label")?.trim();
+    const caption = button.nextElementSibling;
+    return label && caption && [...caption.querySelectorAll("span")].some(el =>
+      visible(el) && el.innerText.trim() === label);
+  });
+}
 
 function messageId(row: HTMLElement) {
   const ids = new Set(row.dataset.chatgptSearchMessageIds?.split(/[\s,]+/).filter(Boolean));
@@ -37,6 +53,16 @@ export const chatgpt: Provider = {
   rows: `[data-testid^=conversation-turn-], section[data-turn], ${user}, ${assistant}, ${author}`,
   stop: "[data-testid=stop-button], [aria-label='Stop generating'], [aria-label='Stop streaming'], [data-is-streaming=true]",
   exclude,
+  blocks: mermaidBlocks,
+  loadingHistory(root, first) {
+    // 会話領域の先頭に出る履歴用のスピナーだけを見る。図や末尾にも status がある。
+    for (const child of root.children) {
+      if (child.contains(first)) break;
+      const status = child.querySelector(":scope > [role=status]:has([data-loading-indicator])");
+      if (status && visible(status) && child.getBoundingClientRect().height > 0) return true;
+    }
+    return false;
+  },
   selectionId: root => root.dataset.chatgptConversationSelectionTarget,
   unsupported: root => !!root.closest("[data-gpt-id]:not([data-gpt-id=''], [data-gpt-id^='g-p-'])"),
   answers(root) {
@@ -50,24 +76,26 @@ export const chatgpt: Provider = {
     }
     return turns;
   },
-  read(row) {
+  read(row, blocks) {
     const authors = row.matches(author) ? [row] : outermost(row, author).filter(el => !el.closest(exclude));
     if (new Set(authors.map(el => el.dataset.messageAuthorRole)).size > 1) throw new CaptureError("unknown-target");
     const messages = authors.length ? authors : [row];
     const role = authors[0]?.dataset.messageAuthorRole ?? row.dataset.turn ??
       (row.matches(user) ? "user" : row.matches(assistant) ? "assistant" : undefined);
     if (role !== "user" && role !== "assistant") return null;
+    const ids = messages.map(messageId);
+    const id = (ids.every(Boolean) && ids.join(" ")) || messageId(row) || unitKey(row, role);
     const content = readMessage(row, {
       body: role === "user" ?
         "[data-user-message-bubble], [data-testid=collapsible-user-message-content], .rich-text-user-turn, .whitespace-pre-wrap" :
         "[data-markdown-text-style=assistant-message], [data-dil-response], [data-response-body], .markdown",
       exclude,
+      extraFiles: role === "user" ? fileCards(row) : undefined,
+      block: role === "assistant" ? blocks?.forMessage(id ?? row) : undefined,
       file: "[data-testid=file-attachment], [data-testid=file-thumbnail], a[href^='sandbox:'], a[href*='/backend-api/files/']",
       artifact: "[data-writing-block], [data-testid=canvas-card], [data-testid=canvas-open-button]"
     }, messages);
     if (!content) return null;
-    const ids = messages.map(messageId);
-    const id = (ids.every(Boolean) && ids.join(" ")) || messageId(row) || unitKey(row, role);
     return { ...content, role, id };
   }
 };

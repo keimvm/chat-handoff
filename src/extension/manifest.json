@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Chat Handoff",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "開いている会話を Markdown でコピー、またはファイルに保存します。",
   "action": {
     "default_title": "Chat Handoff",
