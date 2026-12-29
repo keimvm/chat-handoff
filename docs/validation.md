@@ -48,7 +48,7 @@ macOS の Google Chrome 159 でログイン済みの通常チャットを各 1 �
 
 | サービス | 対象にする個別チャット | 発言・添付を読む範囲 |
 | --- | --- | --- |
-| [ChatGPT](../src/providers/chatgpt.ts) | `chatgpt.com` と `chat.openai.com` の `/c/<id>`、`/g/g-p-…/c/<id>` | 質問と回答が同じ枠に入る形式と、発言ごとの形式。会話選択領域の ID があれば URL と照合する。Canvas は会話内の表示情報だけを残す。 |
+| [ChatGPT](../src/providers/chatgpt.ts) | `chatgpt.com` と `chat.openai.com` の `/c/<id>`、`/g/g-p-…/c/<id>` | 質問と回答が同じ枠に入る形式と、発言ごとの形式。会話選択領域の ID があれば URL と照合する。停止したターンなど、一つのターンに回答が複数ある場合はすべて読む。Canvas は会話内の表示情報だけを残す。 |
 | [Gemini](../src/providers/gemini.ts) | `gemini.google.com` の `/app/<16桁の16進数>` と `/u/<番号>/app/…`。ノートブックからこの URL で開いたチャットを含む。 | `user-query` と `model-response` を区別し、表示中の回答と添付を読む。ノートブックの資料や別画面の Canvas は除く。 |
 | [Claude](../src/providers/claude.ts) | `claude.ai/chat/<UUID>`。プロジェクト内でも同じ URL 形式を対象にする。 | 選択されたスレッドの発言だけを読む。プロジェクト資料や Artifacts の別画面は除く。仮想リストで再利用される `data-index` は発言 ID に使わない。 |
 

@@ -46,6 +46,22 @@ const claudeRows = `
     </div>
   </div>`;
 
+// 停止したターンには、回答がないものと、途中経過だけが複数残るものがある。
+const chatgptUnit = (key, role, id, text) => `<div data-chatgpt-search-unit-key="${key}:${role}"
+  ${id ? `data-chatgpt-search-message-ids="${id}"` : ""}><h4 class="sr-only">private-marker</h4>
+  <div ${role === "user" ? 'data-user-message-bubble="true"' : 'data-markdown-text-style="assistant-message"'}>${text}</div></div>`;
+const chatgptTurn = (key, state, units) => `<div data-virtualized-turn><div data-turn-key="${key}">
+  <div data-talvt-turn-state="${state}">${units}</div></div></div>`;
+const chatgptStopped = `<main><div data-app-action-timeline-scroll role="region">
+  <div data-chatgpt-conversation-selection-target="current">` +
+  chatgptTurn("t1", "cancelled", chatgptUnit("t1:0", "user", "u1", "質問 1")) +
+  chatgptTurn("t2", "cancelled", chatgptUnit("t2:0", "user", "u2", "質問 2") +
+    chatgptUnit("t2:1", "assistant", "a2", "途中 1") + chatgptUnit("t2:3", "assistant", "a3", "途中 2")) +
+  chatgptTurn("fallback-turn-2", "cancelled", chatgptUnit("fallback-turn-2:0", "user", "u3", "質問 3") +
+    chatgptUnit("fallback-turn-2:1", "assistant", "", "途中 3") + chatgptUnit("fallback-turn-2:3", "assistant", "", "途中 4")) +
+  chatgptTurn("t4", "complete", chatgptUnit("t4:0", "user", "u4", "質問 4") + chatgptUnit("t4:2", "assistant", "a4", "回答 4")) +
+  "</div></div></main>";
+
 const cases = [
   {
     service: "ChatGPT", name: "通常・質問と回答が同じ枠にある画面", url: "https://chatgpt.com/c/current",
@@ -77,6 +93,25 @@ const cases = [
         <div data-testid="message-actions">private-marker</div>
       </section><aside><section data-turn="user">private-marker</section></aside></main>`,
     expected: question + file + "### Assistant\n\n回答[出典](https://example.invalid/source)\n"
+  },
+  {
+    service: "ChatGPT", name: "停止したターンに回答がない・途中経過だけが残る画面", url: "https://chatgpt.com/c/current",
+    html: chatgptStopped,
+    expected: "## Conversation\n\n" + [
+      ["User", "質問 1"], ["User", "質問 2"], ["Assistant", "途中 1"], ["Assistant", "途中 2"], ["User", "質問 3"],
+      ["Assistant", "途中 3"], ["Assistant", "途中 4"], ["User", "質問 4"], ["Assistant", "回答 4"]
+    ].map(([role, text]) => `### ${role}\n\n${text}\n`).join("\n")
+  },
+  {
+    service: "ChatGPT", name: "一つの枠に回答が複数ある発言ごとの画面", url: "https://chatgpt.com/c/current",
+    html: `<main><section data-turn="user" data-turn-id="t1"><div data-message-author-role="user" data-message-id="u">
+        <div class="whitespace-pre-wrap">質問</div></div></section>
+      <section data-turn="assistant" data-turn-id="t2">
+        <div data-message-author-role="assistant" data-message-id="a1"><div class="markdown"><p>途中</p></div></div>
+        <button>private-marker</button>
+        <div data-message-author-role="assistant" data-message-id="a2"><div class="markdown"><p>回答</p></div></div>
+      </section></main>`,
+    expected: question + "### Assistant\n\n途中\n\n回答\n"
   },
   {
     service: "Gemini", name: "通常・表示中の回答と Canvas", url: gemini,
@@ -180,6 +215,10 @@ export async function verifyProviders({ page, open, checkDownload, fileNames }) 
     [cases[0].url, cases[0].html.replace("</div>\n    </div></div>", '</div><div data-content-search-unit-key="fallback-turn-1:0:user">' +
       '<div data-user-message-bubble="true">追加の質問</div></div>\n    </div></div>'),
       "[data-content-search-unit-key$=':assistant']", "data-chatgpt-search-message-ids"],
+    // 回答が複数あるターンでは、そのうちの一つだけが変わっても検出する。
+    ["https://chatgpt.com/c/current", chatgptStopped.replace("</div></div></main>",
+      '<div data-chatgpt-search-unit-key="fallback-turn-4:0:user"><div data-user-message-bubble="true">追加の質問</div></div></div></div></main>'),
+      "[data-chatgpt-search-message-ids=a3]", "data-chatgpt-search-message-ids"],
     [gemini, `<main>${geminiPair}<user-query><div class="query-text">追加の質問</div></user-query></main>`,
       ".presented-response-container", "data-message-id"],
     [claude, `<main>${claudeRows.replaceAll('aria-setsize="2"', "")}` +
@@ -190,7 +229,7 @@ export async function verifyProviders({ page, open, checkDownload, fileNames }) 
     await switched.click("copy");
     await switched.state("warning");
     await page.locator(selector).evaluate((selected, key) => {
-      selected.setAttribute(key, "a2");
+      selected.setAttribute(key, "regenerated");
       selected.textContent = "回答の再生成";
     }, attribute);
     await switched.click("partial");

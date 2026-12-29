@@ -33,7 +33,7 @@ function field(element: Element, selector: string) {
   return found && label(visibleText(found));
 }
 
-export function readMessage(scope: HTMLElement, rules: Content, message = scope) {
+export function readMessage(scope: HTMLElement, rules: Content, messages = [scope]) {
   function reference(el: Element): Reference | undefined {
     if (el.localName === "img") {
       const name = label(el.getAttribute("title")) || label(el.getAttribute("aria-label"));
@@ -57,8 +57,10 @@ export function readMessage(scope: HTMLElement, rules: Content, message = scope)
 
   const cards = rules.file + ", " + rules.artifact;
   const exclude = (el: Element) => el.matches(rules.exclude);
-  const bodies = outermost(message, rules.body).filter(el => !el.closest(cards + ", " + rules.exclude));
-  if (!bodies.length) bodies.push(message);
+  const bodies = messages.flatMap(message => {
+    const found = outermost(message, rules.body).filter(el => !el.closest(cards + ", " + rules.exclude));
+    return found.length ? found : [message];
+  });
   // 本文の外にある添付カードも同じ発言に残す。本文内の添付は readContent が一度だけ変換する。
   const parts = bodies.map(body => readContent(body, { exclude, reference, visualText: rules.visualText }));
   const markdown = parts.map(part => part?.markdown).filter(Boolean).join("\n\n");
