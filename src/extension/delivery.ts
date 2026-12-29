@@ -53,10 +53,21 @@ export function downloadPayload(body: string) {
   return { markdown: data.markdown, files };
 }
 
-export function prepareDownload(body: string, service: Service, source: string, files: Uint8Array[]) {
+// タブ名からサービス名を除き、OS で使えない文字を空白にする。日時は利用者の地域の時刻。
+export function downloadName(title: string, service: Service, date: Date) {
+  const name = title.replace(/(?![\u200c\u200d])\p{Cf}/gu, "").trim()
+    .replace(new RegExp(`(?:^|\\s+[-|]\\s+)(?:Google )?${service}$`), "")
+    .replace(/[\\/:*?"<>|\p{Cc}\s]+/gu, " ").replace(/^[. ]+/, "");
+  // UTF-8 で 255 バイトに収め、長い会話名でも末尾の日時と拡張子を残す。
+  const short = [...name].slice(0, 50).join("").trim() || service.toLowerCase() + "-conversation";
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return short + "_" + local.toISOString().slice(0, 19).replace("T", "_").replaceAll(":", "-");
+}
+
+export function prepareDownload(body: string, service: Service, source: string, title: string, files: Uint8Array[]) {
   const date = new Date();
   const markdown = conversationExport(body, service, source, date);
-  const name = service.toLowerCase() + "-conversation-" + date.toISOString().replace(/[:.]/g, "-");
+  const name = downloadName(title, service, date);
   if (!files.length) {
     return { name: name + ".md", blob: new Blob([markdown], { type: "text/markdown;charset=utf-8" }) };
   }

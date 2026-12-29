@@ -186,7 +186,7 @@ export async function verifyChatGPTHistory({ page, open, fileNames, checkDownloa
         assert.equal(status, "全 17 件をクリップボードにコピーしました。");
         assert.deepEqual(await popup.evaluate("copies"), [body]);
       } else {
-        const markdown = await checkDownload(count + 1, "ChatGPT", source, body);
+        const markdown = await checkDownload(count + 1, "chatgpt-conversation", "ChatGPT", source, body);
         const result = evaluateExport(markdown, { ...reference, status });
         assert.deepEqual(result.failures, []);
         assert.equal(result.metrics.reduce((n, m) => n + m.links, 0), 50);

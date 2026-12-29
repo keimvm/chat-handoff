@@ -51,10 +51,10 @@ it("部分出力の承認と転送位置に暗黙の型変換を使わない", (
 });
 
 it("件数と判定が正しければ結果情報だけを渡し、不正な応答では自動出力に進まない", () => {
-  const report = { state: "complete", id: 2, restored: true, count: 3, reasons: [] };
+  const report = { state: "complete", id: 2, restored: true, count: 3, reasons: [], title: "会話名" };
   expect(captureReport({ ...report, body: "private" })).toEqual(report);
   for (const fields of [{ count: 0 }, { count: Infinity }, { reasons: ["gap"] }, { state: "warning" },
-    { state: "warning", reasons: ["private"] }, { state: "abort" }, { restored: "yes" }]) {
+    { state: "warning", reasons: ["private"] }, { state: "abort" }, { restored: "yes" }, { title: undefined }]) {
     expect(() => captureReport({ ...report, ...fields })).toThrow("invalid-transfer");
   }
 });
