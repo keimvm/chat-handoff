@@ -1,5 +1,5 @@
 import { CaptureError } from "./conversation";
-import type { ConversationTurn, Observation, ObservedTurn, Warning } from "./conversation";
+import type { ConversationTurn, Observation, ObservedTurn, Reference, Warning } from "./conversation";
 
 interface Entry {
   turn: ConversationTurn;
@@ -37,7 +37,7 @@ export class TurnCollector {
     return this.unidentified ? this.largest.length : this.entries.size;
   }
 
-  observe(window: Observation) {
+  observe(window: Observation, onImage?: (saved: Reference, observed: Reference) => void) {
     if (window.loading || !window.turns.length) return;
     this.start ||= window.atStart === true;
     this.end ||= window.atEnd === true;
@@ -53,13 +53,8 @@ export class TurnCollector {
     let previous: Entry | undefined;
     for (const row of window.turns) {
       const turn = copyTurn(row);
-      snapshot.push(turn);
       const id = row.id?.trim() || undefined;
       const position = positive(row.position) ? row.position : undefined;
-      if (!id && !position) {
-        this.unidentified = true;
-        continue;
-      }
       const identified = id ? this.byId.get(id) : undefined;
       const located = position ? this.byPosition.get(position) : undefined;
       const entry: Entry = identified ?? located ?? { turn, following: new Set() };
@@ -69,6 +64,15 @@ export class TurnCollector {
           entry.turn.role !== turn.role || entry.turn.markdown !== turn.markdown ||
           JSON.stringify(entry.turn.attachments) !== JSON.stringify(turn.attachments)) {
         throw new CaptureError("turn-conflict");
+      }
+      // 同じ発言の再描画時も、確定した添付の順番で画像を対応付ける。
+      snapshot.push(entry.turn);
+      if (onImage) entry.turn.attachments?.forEach((item, index) => {
+        if (item.kind === "image") onImage(item, row.attachments![index]!);
+      });
+      if (!id && !position) {
+        this.unidentified = true;
+        continue;
       }
       if (id) {
         entry.id = id;

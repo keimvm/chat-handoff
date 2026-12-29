@@ -1,7 +1,7 @@
 import { setTimeout as wait } from "node:timers/promises";
 
-export async function until(check, label) {
-  const end = Date.now() + 5000;
+export async function until(check, label, timeout = 5000) {
+  const end = Date.now() + timeout;
   do {
     const value = await check();
     if (value) return value;
@@ -42,8 +42,8 @@ export async function openPopup(browser, id, targetId) {
       }).catch(done);
     });
   }
-  const state = async expected => until(async () =>
-    (await evaluate("document.getElementById('status')?.dataset.state")) === expected, "期待する状態に遷移しない " + expected);
+  const state = async (expected, timeout) => until(async () =>
+    (await evaluate("document.getElementById('status')?.dataset.state")) === expected, "期待する状態に遷移しない " + expected, timeout);
   await until(async () => evaluate("['ready','error'].includes(document.getElementById('status')?.dataset.state)"), "初期判定");
   await evaluate(`window.copies = [];
     Object.defineProperty(navigator, "clipboard", { value: { writeText: async text => {

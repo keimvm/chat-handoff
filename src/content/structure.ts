@@ -44,6 +44,9 @@ export function readContent(root: Element, rules: ContentRules = {}) {
     let text = "";
     for (const child of el.childNodes) {
       const part = render(child, literal);
+      // 直前がインラインのテキストでも、見出しや表の先頭行に混ぜない。
+      if (!literal && part && child instanceof Element && child.matches("h1,h2,h3,h4,h5,h6,table") &&
+          text.trimEnd() && !text.endsWith("\n\n")) text = text.trimEnd() + "\n\n";
       // ブロック間の HTML の字下げだけを除き、コード内とインライン間の空白を守る。
       text += !literal && child.nodeType === Node.TEXT_NODE && text.endsWith("\n\n") ? part.trimStart() : part;
     }
@@ -123,6 +126,12 @@ export function readContent(root: Element, rules: ContentRules = {}) {
         rows.splice(1, 0, rows[0].map(() => "---"));
         return rows.map(row => "| " + row.join(" | ") + " |").join("\n") + "\n\n";
       }
+      case "h1":
+      case "h2":
+      case "h3":
+      case "h4":
+      case "h5":
+      case "h6":
       case "div":
       case "p": {
         const text = children(node).trim();

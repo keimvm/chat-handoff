@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { evaluateExport } from "./eval-export.mjs";
 
 // 実際の会話、識別子や署名付き URL を含まない模擬 DOM。
 const gemini = "https://gemini.google.com/app/0123456789abcdef";
@@ -62,6 +63,37 @@ const chatgptStopped = `<main><div data-app-action-timeline-scroll role="region"
   chatgptTurn("t4", "complete", chatgptUnit("t4:0", "user", "u4", "質問 4") + chatgptUnit("t4:2", "assistant", "a4", "回答 4")) +
   "</div></div></main>";
 
+// 発言数だけでは検出できない、長い回答の途中の欠落・見出しと表の連結を検査する。
+const chapters = Array.from({ length: 10 }, (_, i) => ({
+  title: `${i + 1}. 観察記録`, level: i % 6 + 1, text: `地点${i + 1}の記録。` + "晴れの日に観察した。".repeat(65)
+}));
+const observations = {
+  service: "ChatGPT", name: "長い1回答・10章と6表・通常リンクと添付", url: "https://chatgpt.com/c/observations",
+  html: `<main style="height:560px;overflow:auto">
+    <section data-turn="user" data-message-id="u"><p>質問</p><button data-testid="file-attachment">資料.pdf</button></section>
+    <section data-turn="assistant" data-message-id="a"><div class="markdown"><span>観察の概要</span>` +
+    chapters.map(({ title, level, text }, i) =>
+      `<h${level}>${title}</h${level}><p>${text}</p>` + (i >= 6 ? "" :
+        `<h3>観測値 ${i + 1}</h3><table><tr><th>地点</th><th>個数</th></tr><tr><td>東</td><td>${i}</td></tr></table>`)).join("") +
+    `<p>${link}と<a href="https://example.invalid/end">末尾</a></p></div></section>
+    <button>private-marker</button></main>`,
+  expected: question + file + "### Assistant\n\n観察の概要\n\n" +
+    chapters.map(({ title, text }, i) => `${title}\n\n${text}\n\n` + (i >= 6 ? "" :
+      `観測値 ${i + 1}\n\n| 地点 | 個数 |\n| --- | --- |\n| 東 | ${i} |\n\n`)).join("") +
+    "[出典](https://example.invalid/source)と[末尾](https://example.invalid/end)\n",
+  turns: [
+    { role: "User", windows: ["質問"], attachments: ["- File: 資料.pdf"] },
+    {
+      role: "Assistant",
+      windows: ["観察の概要" + chapters.map(({ title, text }, i) =>
+        title + text + (i < 6 ? `観測値 ${i + 1} 地点 個数 東 ${i}` : "")).join("") + "出典と末尾"],
+      headings: chapters.flatMap(({ title }, i) => i < 6 ? [title, `観測値 ${i + 1}`] : [title]),
+      tables: Array(6).fill([2, 2]),
+      links: ["https://example.invalid/source", "https://example.invalid/end"]
+    }
+  ]
+};
+
 const cases = [
   {
     service: "ChatGPT", name: "通常・質問と回答が同じ枠にある画面", url: "https://chatgpt.com/c/current",
@@ -80,6 +112,7 @@ const cases = [
     </div></div>${draft}</main>`,
     expected: question + answer + artifact
   },
+  observations,
   {
     service: "ChatGPT", name: "プロジェクト・発言ごとに分かれた画面", url: "https://chatgpt.com/g/g-p-project/c/selected",
     html: `<main><section data-turn="user" aria-posinset="1" aria-setsize="2">
@@ -171,7 +204,7 @@ export async function verifyProviders({ page, open, checkDownload, fileNames }) 
     await page.setContent('<meta charset="utf-8">' + html);
     return open();
   }
-  for (const { service, name, url, html, warning, expected } of cases) {
+  for (const { service, name, url, html, warning, expected, turns } of cases) {
     const popup = await fixture(url, html);
     await popup.state("ready");
     assert.equal(await popup.evaluate("document.getElementById('service').textContent"), service);
@@ -186,7 +219,14 @@ export async function verifyProviders({ page, open, checkDownload, fileNames }) 
       }
       await popup.state("success");
       assert.deepEqual(await popup.evaluate("copies"), [expected]);
-      if (action === "save") await checkDownload(before + 1, service, url, expected);
+      if (action === "save") {
+        const markdown = await checkDownload(before + 1, service, url, expected);
+        if (turns) {
+          const status = await popup.evaluate("document.getElementById('statusDetail').textContent");
+          const result = evaluateExport(markdown, { source: url, status, turns });
+          assert.deepEqual(result.failures, []);
+        }
+      }
     }
     await popup.close();
     console.log("OK", service, name);

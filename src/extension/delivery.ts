@@ -1,4 +1,6 @@
-import { conversationExport } from "../core/markdown";
+import { strToU8, zipSync } from "fflate";
+import { CaptureError } from "../core/conversation";
+import { conversationExport, imagePath } from "../core/markdown";
 import { clipboardChannel, connect } from "../protocol/port";
 import { chunkSize } from "../protocol/transfer";
 import type { Service } from "../core/conversation";
@@ -35,13 +37,41 @@ export async function copyBody(id: number, body: string, verify: () => Promise<v
   }
 }
 
-export function startDownload(body: string, service: Service, source: string) {
+export function downloadPayload(body: string) {
+  const data: unknown = JSON.parse(body);
+  if (!data || typeof data !== "object" || !("markdown" in data) || typeof data.markdown !== "string" ||
+      !data.markdown.startsWith("## Conversation\n") || !("files" in data) || !Array.isArray(data.files)) {
+    throw new CaptureError("invalid-transfer");
+  }
+  const files: Uint8Array[] = data.files.map((png: unknown) => {
+    if (typeof png !== "string" || !png.startsWith("iVBORw0KGgo")) throw new CaptureError("invalid-transfer");
+    const binary = atob(png);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  });
+  return { markdown: data.markdown, files };
+}
+
+export function prepareDownload(body: string, service: Service, source: string, files: Uint8Array[]) {
   const date = new Date();
   const markdown = conversationExport(body, service, source, date);
-  const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" }));
+  const name = service.toLowerCase() + "-conversation-" + date.toISOString().replace(/[:.]/g, "-");
+  if (!files.length) {
+    return { name: name + ".md", blob: new Blob([markdown], { type: "text/markdown;charset=utf-8" }) };
+  }
+  // アーカイブ内のパスはすべて固定。添付名に含まれる区切り文字や重複に影響されない。
+  const entries: Record<string, Uint8Array> = { "conversation.md": strToU8(markdown) };
+  files.forEach((file, index) => { entries[imagePath(index + 1)] = file; });
+  const zip = zipSync(entries, { level: 0 });
+  return { name: name + ".zip", blob: new Blob([zip], { type: "application/zip" }) };
+}
+
+export function startDownload({ name, blob }: ReturnType<typeof prepareDownload>) {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   try {
-    link.download = service.toLowerCase() + "-conversation-" + date.toISOString().replace(/[:.]/g, "-") + ".md";
+    link.download = name;
     link.href = url;
     document.body.append(link);
     link.click();

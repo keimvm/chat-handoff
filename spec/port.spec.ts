@@ -37,6 +37,10 @@ it("ポップアップと注入先で同じ会話 URL を照合し、出典に�
 });
 
 it("部分出力の承認と転送位置に暗黙の型変換を使わない", () => {
+  expect(validCommand({ type: "capture", includeImages: true })).toBe(true);
+  expect(validCommand({ type: "capture", includeImages: false })).toBe(true);
+  expect(validCommand({ type: "capture", includeImages: "false" })).toBe(false);
+  expect(validCommand({ type: "capture" })).toBe(false);
   expect(validCommand({ type: "prepare", id: 2, partial: false })).toBe(true);
   expect(validCommand({ type: "append", id: 1, offset: 0, chunk: "本文" })).toBe(true);
   for (const command of [null, {}, { type: "other", id: 1 }, { type: "prepare", id: 2, partial: "false" },

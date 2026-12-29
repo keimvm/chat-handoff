@@ -35,7 +35,9 @@ if (!scope.handoffListening) {
       if (!engine || signal.aborted) throw new CaptureError("unavailable");
       switch (command.type) {
         case "capture": {
-          const scan = engine.capture({ signal, onProgress: progress, maxStalls: 25, timeoutMs: 60000 });
+          const scan = engine.capture({
+            signal, onProgress: progress, maxStalls: 25, timeoutMs: 60000, includeImages: command.includeImages
+          });
           finishing = scan;
           const result = await scan;
           if (result.state === "abort") throw new CaptureError(result.reason);

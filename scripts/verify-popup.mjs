@@ -6,6 +6,8 @@ import { join, resolve } from "node:path";
 import { openPopup, until } from "./popup-test.mjs";
 import { chromium } from "playwright-core";
 import { verifyProviders } from "./verify-providers.mjs";
+import { verifyChatGPTHistory } from "./verify-chatgpt-history.mjs";
+import { verifyImages } from "./verify-images.mjs";
 
 const extension = resolve("dist");
 const context = await chromium.launchPersistentContext("", {
@@ -42,7 +44,7 @@ try {
     for (const row of document.querySelectorAll("article")) row.setAttribute("aria-setsize", n);
   }, count);
   const expected = "## Conversation\n\n### User\n\n質問\n\n### Assistant\n\n回答\n";
-  const fileNames = async () => (await readdir(downloads)).filter(file => file.endsWith(".md"));
+  const fileNames = async () => (await readdir(downloads)).filter(file => /\.(md|zip)$/.test(file));
   const checkedFiles = new Set();
   async function checkDownload(number, service = "ChatGPT", url = source, body = expected) {
     const files = await until(async () => {
@@ -56,6 +58,7 @@ try {
     assert.ok(text.startsWith("# " + service + " Conversation Export\n\n- Source: " + url + "\n- Exported at: "));
     assert.ok(text.endsWith("\n\n" + body));
     assert.ok(!text.includes("private-marker"));
+    return text;
   }
 
   let popup = await open();
@@ -202,6 +205,8 @@ try {
   console.log("OK 生成中と対象外の画面では出力不可");
 
   await verifyProviders({ page, open, checkDownload, fileNames });
+  await verifyChatGPTHistory({ page, open, checkDownload, fileNames });
+  await verifyImages({ page, open, downloads });
 } finally {
   await context.close();
   await rm(downloads, { recursive: true, force: true });

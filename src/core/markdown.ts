@@ -1,10 +1,14 @@
-import type { ConversationTurn, Service } from "./conversation";
+import type { ConversationTurn, Reference, Service } from "./conversation";
 
 function label(text: string) {
   return text.replace(/[\r\n]+/g, " ").trim();
 }
 
-export function conversationCopy(turns: readonly ConversationTurn[]): string {
+export function imagePath(number: number) {
+  return "images/" + String(number).padStart(3, "0") + ".png";
+}
+
+export function conversationCopy(turns: readonly ConversationTurn[], images?: ReadonlyMap<Reference, number>): string {
   const lines = ["## Conversation", ""];
   for (const { role, markdown, attachments } of turns) {
     lines.push(role === "user" ? "### User" : "### Assistant", "");
@@ -16,6 +20,8 @@ export function conversationCopy(turns: readonly ConversationTurn[]): string {
       lines.push(`- ${kind}: ${label(item.name)}`);
       if (item.altText) lines.push("  - Alt text: " + label(item.altText));
       if (item.caption) lines.push("  - Caption: " + label(item.caption));
+      const number = images?.get(item);
+      if (number) lines.push(`  - ![Image ${number}](${imagePath(number)})`);
     }
     lines.push("");
   }

@@ -4,7 +4,7 @@ import { captureReport, connect, tabChannel } from "../protocol/port";
 import { receiveBody } from "../protocol/transfer";
 import { conversationRoute } from "../providers/routes";
 import type { ConversationRoute } from "../providers/routes";
-import { copyBody, startDownload } from "./delivery";
+import { copyBody, downloadPayload, prepareDownload, startDownload } from "./delivery";
 
 const element = (id: string) => document.getElementById(id)!;
 document.querySelector("img")!.src = chrome.runtime.getURL("icons/icon-48.png");
@@ -13,6 +13,7 @@ function warningDetail(reasons: Warning[]) {
   if (reasons.includes("timeout")) parts.push("制限時間に達しました。");
   if (reasons.includes("stalled")) parts.push("読み込みが止まりました。");
   if (reasons.includes("missing-diagram")) parts.push("一部の図のソースコードを取得できませんでした。");
+  if (reasons.includes("missing-image")) parts.push("読み取れない画像があります。その画像は名前や説明だけを残します。");
   if (reasons.includes("single-window")) {
     parts.push("発言を照合できず、一度に表示された範囲だけを取得しました。");
   } else {
@@ -99,7 +100,7 @@ async function initialize() {
   conversation = route;
   element("service").textContent = route.service;
   element("service").hidden = false;
-  show("ready", "この会話を書き出す", "コピーには会話の本文と添付情報を含めます。保存時は出典 URL と日時も加えます。");
+  show("ready", "この会話を書き出す", "保存時は出典 URL と日時を加えます。画像があれば Markdown と画像を ZIP にまとめます。コピーには画像の名前や説明だけを含めます。");
 }
 
 async function capture(action: Action) {
@@ -109,12 +110,13 @@ async function capture(action: Action) {
   const progress = (count: number) => show("checking", count ? `取得中…  ${count} 件を確認` : "発言を取得しています…",
     "画面をスクロールして会話を確認します。閉じると取得を中止します。");
   progress(0);
-  const report = captureReport(await tab.request({ type: "capture" }, progress));
+  const report = captureReport(await tab.request({ type: "capture", includeImages: action === "save" }, progress));
   element("restore").hidden = report.restored;
   if (report.state === "warning") {
     pending = { action, report };
     element("partial").textContent = action === "copy" ? "取得できた分だけコピー" : "取得できた分だけ保存";
-    show("warning", `${report.count} 件取得・全件かどうか未確認`,
+    const imageOnly = report.reasons.length === 1 && report.reasons[0] === "missing-image";
+    show("warning", `${report.count} 件取得・${imageOnly ? "一部の画像を保存できません" : "全件かどうか未確認"}`,
       warningDetail(report.reasons) +
       (action === "copy" ? "まだコピーしていません。" : "まだ保存していません。"));
     return;
@@ -143,7 +145,10 @@ async function transfer(action: Action, report: Report) {
     verify: () => verify(report)
   });
   if (closed) return;
-  if (action === "save") return save(report, body);
+  if (action === "save") {
+    const { markdown, files } = downloadPayload(body);
+    return save(report, markdown, files);
+  }
   stage = "copy";
   const outcome = await copyBody(id, body, async () => { await verify(report); stage = "copy"; });
   if (closed) return;
@@ -160,10 +165,14 @@ function scope(report: Report) {
   return report.state === "warning" ? `取得できた ${report.count} 件のみ` : `全 ${report.count} 件`;
 }
 
-async function save(report: Report, body: string) {
+async function save(report: Report, body: string, files: Uint8Array[] = []) {
   stage = "save";
-  startDownload(body, conversation.service, conversation.source);
-  await success(report, "保存を開始しました");
+  const download = prepareDownload(body, conversation.service, conversation.source, files);
+  if (files.length) await verify(report);
+  if (closed) return;
+  stage = "save";
+  startDownload(download);
+  await success(report, files.length ? `画像 ${files.length} 枚を含む ZIP の保存を開始しました` : "保存を開始しました");
 }
 
 async function success(report: Report, title: string) {
