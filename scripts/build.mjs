@@ -27,6 +27,7 @@ await build({
   }
 });
 await copyFile(resolve(root, "manifest.json"), resolve(outDir, "manifest.json"));
+await copyFile(resolve("node_modules/fflate/LICENSE"), resolve(outDir, "fflate-LICENSE.txt"));
 await mkdir(resolve(outDir, "icons"), { recursive: true });
 for (const size of [16, 32, 48, 128]) {
   const name = `icons/icon-${size}.png`;

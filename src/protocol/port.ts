@@ -7,7 +7,7 @@ export const clipboardChannel = "handoff.clipboard";
 
 export type Command =
   | { type: "check"; source: string }
-  | { type: "capture" }
+  | { type: "capture"; includeImages: boolean }
   | { type: "prepare"; id: number; partial: boolean }
   | { type: "read"; id: number; offset: number }
   | { type: "verify" | "clear" | "write"; id: number }
@@ -25,7 +25,7 @@ function integer(value: unknown, min = 1): value is number {
 export function validCommand(value: unknown): value is Command {
   if (!record(value)) return false;
   if (value.type === "check") return typeof value.source === "string";
-  if (value.type === "capture") return true;
+  if (value.type === "capture") return typeof value.includeImages === "boolean";
   if (!integer(value.id)) return false;
   switch (value.type) {
     case "prepare": return typeof value.partial === "boolean";

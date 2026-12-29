@@ -1,4 +1,5 @@
 import { TurnCollector } from "../core/collector";
+import { scanImages } from "./images";
 import { CaptureError } from "../core/conversation";
 import type { ConversationTurn, Observation, ObservedTurn, Target, Warning } from "../core/conversation";
 
@@ -24,6 +25,7 @@ export interface ScanOptions {
   timeoutMs: number;
   maxStalls: number;
   topSettleMs?: number;
+  includeImages?: boolean;
   onProgress?: (count: number) => void;
 }
 
@@ -120,6 +122,7 @@ export async function scan(page: ConversationPage, target: Target, options: Scan
   const initialTop = root.scrollTop;
   const startedAtEnd = initialTop > 0 && initialTop + root.clientHeight >= root.scrollHeight - 1;
   const collector = new TurnCollector();
+  const images = options.includeImages ? scanImages() : undefined;
   const blocks = page.blocks?.();
   let anchor: ReturnType<typeof readingPosition>;
   let moved = false;
@@ -148,7 +151,7 @@ export async function scan(page: ConversationPage, target: Target, options: Scan
       check();
       if (!moved && !anchor && !window.loading) anchor = readingPosition(root, window.turns);
       const before = collector.count;
-      collector.observe(window);
+      collector.observe(window, images?.observe);
       if (collector.count !== before) onProgress?.(collector.count);
       check();
       // メニュー操作中に回答が変わった可能性があるため、移動前に同じ位置でもう一度照合する。
@@ -294,5 +297,5 @@ export async function scan(page: ConversationPage, target: Target, options: Scan
     if (!result.turns.length) throw new CaptureError("empty");
   }
   if (result.turns.length !== collector.count) onProgress?.(result.turns.length);
-  return { ...result, restored };
+  return { ...result, restored, images: images?.captured };
 }

@@ -1,5 +1,5 @@
 import { CaptureError } from "../core/conversation";
-import type { Failure, Target, Warning } from "../core/conversation";
+import type { Failure, Reference, Target, Warning } from "../core/conversation";
 import { conversationCopy } from "../core/markdown";
 import { chunkSize } from "../protocol/transfer";
 import { checkTarget, scan } from "./scan";
@@ -43,14 +43,30 @@ export class CaptureEngine {
     this.clear();
     try {
       if (!this.target) throw new CaptureError("unknown-target");
-      const { turns, reasons, restored } = await scan(this.page, this.target, options);
+      const { turns, reasons, restored, images } = await scan(this.page, this.target, options);
       if (options.signal.aborted) throw new CaptureError("cancelled");
       checkTarget(this.page, this.target);
       const id = this.nextId++;
+      // 走査順ではなく、最終的に出力する発言と添付の順番で採番する。
+      const files: string[] = [];
+      const numbers = new Map<Reference, number>();
+      if (images) {
+        let missing = false;
+        for (const turn of turns) {
+          for (const item of turn.attachments ?? []) {
+            if (item.kind !== "image") continue;
+            const png = images.get(item);
+            if (png) numbers.set(item, files.push(png));
+            else missing = true;
+          }
+        }
+        if (missing) reasons.push("missing-image");
+      }
+      const markdown = conversationCopy(turns, numbers);
       const partial = reasons.length > 0;
       const discard = () => this.clear(id);
       this.pending = {
-        id, partial, body: conversationCopy(turns),
+        id, partial, body: images ? JSON.stringify({ markdown, files }) : markdown,
         detach: () => options.signal.removeEventListener("abort", discard)
       };
       options.signal.addEventListener("abort", discard, { once: true });

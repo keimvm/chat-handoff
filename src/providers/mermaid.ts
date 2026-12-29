@@ -121,17 +121,18 @@ export function mermaidBlocks(): ScanBlocks {
     },
     finish(turns) {
       if (!diagrams.length) return;
-      const marker = new RegExp(prefix + ":(\\d+)", "g");
+      const marker = new RegExp(prefix + ":(\\d+)(\\n\\n)?", "g");
       let missing = false;
       for (const turn of turns) {
-        turn.markdown = turn.markdown.replace(marker, (_, index: string, offset: number) => {
+        turn.markdown = turn.markdown.replace(marker, (_, index: string, after = "", offset: number) => {
           const markdown = diagrams[Number(index)]?.markdown;
           if (!markdown) {
             missing = true;
-            return "";
+            // 図だけの段落を除いたときに前後の空行を重ねない。
+            return turn.markdown.slice(offset - 2, offset) === "\n\n" ? "" : after;
           }
-          // 見出しなどに直結すると、後続のフェンスが本文として表示される。
-          return offset && turn.markdown[offset - 1] !== "\n" ? "\n\n" + markdown : markdown;
+          const before = offset && turn.markdown[offset - 1] !== "\n" ? "\n\n" : "";
+          return before + markdown + after;
         }).trim();
       }
       return missing ? "missing-diagram" : undefined;
