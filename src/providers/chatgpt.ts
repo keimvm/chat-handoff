@@ -18,7 +18,18 @@ function messageId(row: HTMLElement) {
 function turnKey(row: HTMLElement) {
   const turn = row.closest<HTMLElement>("[data-turn-key], [data-turn-id]");
   const key = turn?.dataset.turnKey || turn?.dataset.turnId;
-  return key && !key.startsWith("fallback-turn-") ? key : undefined;
+  if (!turn || !key?.startsWith("fallback-turn-")) return key;
+  // 仮のキーは描画位置で変わる。質問が 1 件に決まるターンは、その質問の ID で識別する。
+  const prompts = outermost(turn, user);
+  return prompts.length === 1 ? messageId(prompts[0]!) : undefined;
+}
+
+// 停止したターンには ID のない途中経過が複数残る。ターン内の項目番号で区別する。
+function unitKey(row: HTMLElement, role: string) {
+  const key = turnKey(row);
+  const unit = row.dataset.chatgptSearchUnitKey ?? row.dataset.contentSearchUnitKey;
+  const index = unit?.match(/:(\d+):[^:]+$/)?.[1];
+  return key && [key, index, role].filter(Boolean).join(":");
 }
 
 export const chatgpt: Provider = {
@@ -28,19 +39,22 @@ export const chatgpt: Provider = {
   exclude,
   selectionId: root => root.dataset.chatgptConversationSelectionTarget,
   unsupported: root => !!root.closest("[data-gpt-id]:not([data-gpt-id=''], [data-gpt-id^='g-p-'])"),
-  *answers(root) {
+  answers(root) {
+    // 途中経過を挟むターンや停止したターンには回答が複数並ぶため、ターン単位で一組の ID として比べる。
+    const turns = new Map<string, string>();
     for (const row of outermost(root, `${assistant}, [data-message-author-role=assistant]`)) {
       if (row.closest(exclude)) continue;
       const key = turnKey(row);
       const id = messageId(row);
-      if (key && id) yield [key, id];
+      if (key && id) turns.set(key, turns.has(key) ? `${turns.get(key)} ${id}` : id);
     }
+    return turns;
   },
   read(row) {
     const authors = row.matches(author) ? [row] : outermost(row, author).filter(el => !el.closest(exclude));
-    if (authors.length > 1) throw new CaptureError("unknown-target");
-    const message = authors[0] ?? row;
-    const role = message.dataset.messageAuthorRole ?? row.dataset.turn ??
+    if (new Set(authors.map(el => el.dataset.messageAuthorRole)).size > 1) throw new CaptureError("unknown-target");
+    const messages = authors.length ? authors : [row];
+    const role = authors[0]?.dataset.messageAuthorRole ?? row.dataset.turn ??
       (row.matches(user) ? "user" : row.matches(assistant) ? "assistant" : undefined);
     if (role !== "user" && role !== "assistant") return null;
     const content = readMessage(row, {
@@ -50,10 +64,10 @@ export const chatgpt: Provider = {
       exclude,
       file: "[data-testid=file-attachment], [data-testid=file-thumbnail], a[href^='sandbox:'], a[href*='/backend-api/files/']",
       artifact: "[data-writing-block], [data-testid=canvas-card], [data-testid=canvas-open-button]"
-    }, message);
+    }, messages);
     if (!content) return null;
-    const key = turnKey(row);
-    const id = messageId(message) || messageId(row) || (key ? `${key}:${role}` : undefined);
+    const ids = messages.map(messageId);
+    const id = (ids.every(Boolean) && ids.join(" ")) || messageId(row) || unitKey(row, role);
     return { ...content, role, id };
   }
 };

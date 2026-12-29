@@ -36,7 +36,7 @@ export const claude: Provider = {
       body: role === "user" ? user : ".standard-markdown, .prose, .font-claude-response-body, .font-claude-response",
       exclude, file: "[data-testid=file-thumbnail], [data-testid=file-attachment]",
       artifact: "[data-testid=artifact-block], [data-testid=artifact-card], [data-testid=artifact-button]"
-    }, message);
+    }, [message]);
     if (!content) return null;
     const key = message.closest<HTMLElement>("[data-turn-key]")?.dataset.turnKey;
     const id = message.dataset.messageId || row.dataset.messageId || key;
