@@ -1,13 +1,21 @@
 import { TurnCollector } from "../core/collector";
 import { CaptureError } from "../core/conversation";
-import type { Observation, ObservedTurn, Target } from "../core/conversation";
+import type { ConversationTurn, Observation, ObservedTurn, Target, Warning } from "../core/conversation";
 
 type Row = ObservedTurn & { element: Element };
+
+// 表示状態が変わるブロックは走査中だけ保持し、発言の照合後に本文に戻す。
+export interface ScanBlocks {
+  forMessage(key: string | Element): (element: Element) => string | undefined;
+  resolve(signal: AbortSignal, deadline: number): Promise<boolean>;
+  finish(turns: ConversationTurn[]): Warning | undefined;
+}
 
 export interface ConversationPage {
   target(): Target | null;
   scrollRoot(): HTMLElement;
-  observe(): Observation<Row>;
+  observe(blocks?: ScanBlocks): Observation<Row>;
+  blocks?(): ScanBlocks;
   beginScan?(): () => void;
 }
 
@@ -110,7 +118,9 @@ export async function scan(page: ConversationPage, target: Target, options: Scan
   const deadline = startedAt + timeoutMs;
   const root = page.scrollRoot();
   const initialTop = root.scrollTop;
+  const startedAtEnd = initialTop > 0 && initialTop + root.clientHeight >= root.scrollHeight - 1;
   const collector = new TurnCollector();
+  const blocks = page.blocks?.();
   let anchor: ReturnType<typeof readingPosition>;
   let moved = false;
   let restored = true;
@@ -134,13 +144,15 @@ export async function scan(page: ConversationPage, target: Target, options: Scan
         stop = "timeout";
         break;
       }
-      const window = page.observe();
+      const window = page.observe(blocks);
       check();
       if (!moved && !anchor && !window.loading) anchor = readingPosition(root, window.turns);
       const before = collector.count;
       collector.observe(window);
       if (collector.count !== before) onProgress?.(collector.count);
       check();
+      // メニュー操作中に回答が変わった可能性があるため、移動前に同じ位置でもう一度照合する。
+      if (blocks && !window.loading && await blocks.resolve(signal, deadline)) continue;
       const now = performance.now();
       if (now >= deadline) {
         stop = "timeout";
@@ -240,7 +252,8 @@ export async function scan(page: ConversationPage, target: Target, options: Scan
       // 切断や生成開始でも復元する。別の会話にはスクロール操作を行わない。
       if (moved) {
         checkTarget(page, target, true);
-        root.scrollTo({ top: initialTop, behavior: "instant" });
+        // 過去ログの追加後、末尾の発言は元の scrollTop にはない。
+        root.scrollTo({ top: startedAtEnd ? root.scrollHeight : initialTop, behavior: "instant" });
         await waitForUpdate(root, "scroll", 100);
         const original = anchor;
         const find = () => {
@@ -274,6 +287,12 @@ export async function scan(page: ConversationPage, target: Target, options: Scan
   }
   check();
   const result = collector.finish(stop, reached);
+  const warning = blocks?.finish(result.turns);
+  if (warning) {
+    result.reasons.push(warning);
+    result.turns = result.turns.filter(turn => turn.markdown || turn.attachments?.length);
+    if (!result.turns.length) throw new CaptureError("empty");
+  }
   if (result.turns.length !== collector.count) onProgress?.(result.turns.length);
   return { ...result, restored };
 }

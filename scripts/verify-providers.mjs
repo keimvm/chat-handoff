@@ -165,6 +165,7 @@ const cases = [
 ];
 
 export async function verifyProviders({ page, open, checkDownload, fileNames }) {
+  await verifyChatGPTCapture(page, open);
   async function fixture(url, html) {
     await page.goto(url + "?key=private-marker");
     await page.setContent('<meta charset="utf-8">' + html);
@@ -355,4 +356,116 @@ export async function verifyProviders({ page, open, checkDownload, fileNames }) 
   assert.deepEqual(await chatgptBottom.evaluate("copies"), [chatgptExpected]);
   await chatgptBottom.close();
   console.log("OK ChatGPT 下からの読み込み（高さ展開・aria-busy なしの遅延追加）");
+}
+
+async function verifyChatGPTCapture(page, open) {
+  await page.goto("https://chatgpt.com/c/history");
+  await page.setContent(`<style>main{height:240px;overflow:auto;overflow-anchor:none}section{height:200px}</style>
+    <main><div data-chatgpt-conversation-selection-target="history">
+      <div id="history"><div role="status"><span data-loading-indicator>読み込み中</span></div></div>
+      <div id="turns">
+        <section data-turn="user" data-message-id="u2">
+          <div><span><button aria-busy="false" aria-label="資料.pdf"></button>
+            <span><span>資料.pdf</span><span>ドキュメント</span></span></span>
+            <button aria-busy="false" aria-label="private-marker"></button><span><span>別の操作</span></span></div>
+          <div data-content-search-unit-key="t:0:user"><div data-user-message-bubble>質問</div></div>
+        </section>
+        <section data-turn="assistant" data-message-id="a2"><div class="markdown">
+          <p>回答<a data-testid="chatgpt-citation" href="https://example.invalid/source"><img style="opacity:0" alt="private-marker">出典</a></p>
+          <img alt="写真"><div role="status"><i data-loading-indicator></i></div>
+        </div></section>
+      </div>
+    </div></main>`);
+  await page.evaluate(() => {
+    const root = document.querySelector("main");
+    root.scrollTop = root.scrollHeight;
+    root.addEventListener("scroll", function earlier() {
+      if (root.scrollTop !== 0) return;
+      root.removeEventListener("scroll", earlier);
+      document.querySelector("a img").style.opacity = "1";
+      // 既定の上端待機時間より遅い。aria-busy は付かず、履歴用の表示だけが残る。
+      setTimeout(() => {
+        document.getElementById("history").remove();
+        document.getElementById("turns").insertAdjacentHTML("afterbegin",
+          '<section data-turn="user" data-message-id="u1">先頭の質問</section>');
+      }, 1500);
+    });
+  });
+  const history = await open();
+  await history.click("copy");
+  await history.state("success");
+  assert.deepEqual(await history.evaluate("copies"), [
+    "## Conversation\n\n### User\n\n先頭の質問\n\n### User\n\n質問\n\n" + file +
+    "### Assistant\n\n回答[出典](https://example.invalid/source)\n\nReferenced Attachments:\n- Image: image\n  - Alt text: 写真\n"
+  ]);
+  assert.equal(await page.locator("main").evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop), 0);
+  await history.close();
+  console.log("OK ChatGPT 履歴読み込み中の仮の上端・出典画像の遅延表示・添付名・末尾復元");
+
+  await page.goto("https://chatgpt.com/c/diagrams");
+  await page.setContent(`<main><section data-turn="user" data-message-id="u">質問</section>
+    <section data-turn="assistant" data-message-id="a"><div class="markdown">
+      <h3>手順</h3><div data-chatgpt-mermaid-preview><button type="button" style="opacity:0" id="figure" aria-label="図のオプション" aria-haspopup="menu"></button></div>
+      <p>次の図</p><div data-markdown-copy-text="&#96;&#96;&#96;mermaid&#10;graph TD&#10;B--&gt;C&#10;&#96;&#96;&#96;"></div>
+      <div data-code-block data-language="mermaid"><div data-code-block-source><code>graph TD\nC--&gt;D</code></div></div>
+    </div></section></main>`);
+  await page.evaluate(() => {
+    const button = document.getElementById("figure");
+    const preview = button.parentElement;
+    button.onpointerdown = () => {
+      const menu = document.createElement("div");
+      menu.id = "options";
+      menu.setAttribute("role", "menu");
+      menu.setAttribute("aria-labelledby", button.id);
+      button.setAttribute("aria-controls", menu.id);
+      menu.innerHTML = '<div role="menuitem">画像をダウンロード</div><div role="menuitem">ソースコードを表示</div>';
+      document.body.append(menu);
+      menu.firstElementChild.onclick = () => { document.body.dataset.unexpected = "true"; };
+      menu.lastElementChild.onclick = () => {
+        menu.remove();
+        const wrapper = document.createElement("div");
+        wrapper.innerHTML = '<div data-code-block data-language="mermaid"><button aria-label="プレビュー"></button>' +
+          '<div data-code-block-source><code>graph TD\n  A--&gt;B</code></div></div>';
+        preview.replaceWith(wrapper);
+        wrapper.querySelector("button").onclick = () => {
+          wrapper.replaceWith(preview);
+          document.body.dataset.restored = "true";
+        };
+      };
+    };
+  });
+  const diagrams = await open();
+  await diagrams.click("copy");
+  await diagrams.state("success");
+  const code = s => "```mermaid\ngraph TD\n" + s + "\n```";
+  assert.deepEqual(await diagrams.evaluate("copies"), [
+    question + "### Assistant\n\n手順\n\n" + code("  A-->B") + "\n\n次の図\n\n" +
+    code("B-->C") + "\n\n" + code("C-->D") + "\n"
+  ]);
+  assert.deepEqual(await page.evaluate(() => ({ ...document.body.dataset })), { restored: "true" });
+  await diagrams.close();
+  // 表示方式だけの変化は許容しても、取得中に図の原文が変わったら書き出さない。
+  await page.locator("#figure").evaluate(el => el.addEventListener("pointerdown", () => {
+    document.querySelector("[data-code-block-source] code").textContent = "graph TD\nC-->E";
+  }, { once: true }));
+  const changed = await open();
+  await changed.click("copy");
+  await changed.state("error");
+  assert.match(await changed.text(), /発言の内容や順序が一致しません/);
+  assert.deepEqual(await changed.evaluate("copies"), []);
+  await changed.close();
+  await page.locator("[data-code-block-source] code").evaluate(el => { el.textContent = "graph TD\nC-->D"; });
+  await page.locator("#figure").evaluate(el => el.remove());
+  const missing = await open();
+  await missing.click("copy");
+  await missing.state("warning");
+  assert.match(await missing.text(), /図のソースコード/);
+  assert.deepEqual(await missing.evaluate("copies"), []);
+  await missing.click("partial");
+  await missing.state("success");
+  assert.deepEqual(await missing.evaluate("copies"), [
+    question + "### Assistant\n\n手順\n\n次の図\n\n" + code("B-->C") + "\n\n" + code("C-->D") + "\n"
+  ]);
+  await missing.close();
+  console.log("OK ChatGPT 図の原文・メニューの選択と復元・取得できない場合の警告");
 }

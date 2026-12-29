@@ -4,6 +4,7 @@ interface ContentRules {
   exclude?: (element: Element) => boolean;
   reference?: (element: Element) => Reference | undefined;
   visualText?: string;
+  block?: (element: Element) => string | undefined;
 }
 
 function control(element: Element) {
@@ -23,6 +24,13 @@ function fence(text: string, min: number) {
   let size = min;
   for (const match of text.matchAll(/`+/g)) size = Math.max(size, match[0].length + 1);
   return "`".repeat(size);
+}
+
+export function codeBlock(text: string, language: string) {
+  text = text.replace(/\n$/, "");
+  if (!text) return "";
+  const marker = fence(text, 3);
+  return marker + language + "\n" + text + "\n" + marker;
 }
 
 // サービスが選んだ本文範囲だけを変換する。画面外へのスクロールは非表示と区別する。
@@ -48,6 +56,8 @@ export function readContent(root: Element, rules: ContentRules = {}) {
       return literal ? text : text.replace(/\s+/g, " ");
     }
     if (!(node instanceof Element) || hidden(node, rules) || rules.exclude?.(node)) return "";
+    const block = rules.block?.(node);
+    if (block !== undefined) return block + "\n\n";
     // 成果物を開くボタンも、サービスが明示した表示情報だけは残す。
     const reference = rules.reference?.(node);
     if (reference) {
@@ -71,9 +81,8 @@ export function readContent(root: Element, rules: ContentRules = {}) {
       case "pre": {
         const code = node.querySelector(":scope > code");
         const language = code?.className.match(/(?:^|\s)language-([\w-]+)/)?.[1] ?? "";
-        const text = (code ? render(code, true) : children(node, true)).replace(/\n$/, "");
-        const marker = fence(text, 3);
-        return text ? marker + language + "\n" + text + "\n" + marker + "\n\n" : "";
+        const block = codeBlock(code ? render(code, true) : children(node, true), language);
+        return block ? block + "\n\n" : "";
       }
       case "code": {
         const text = children(node, true);

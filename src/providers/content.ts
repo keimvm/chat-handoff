@@ -11,6 +11,8 @@ interface Content {
   visualText?: string;
   exclude: string;
   file: string;
+  extraFiles?: HTMLElement[];
+  block?: (element: Element) => string | undefined;
   artifact: string;
 }
 
@@ -62,9 +64,14 @@ export function readMessage(scope: HTMLElement, rules: Content, messages = [scop
     return found.length ? found : [message];
   });
   // 本文の外にある添付カードも同じ発言に残す。本文内の添付は readContent が一度だけ変換する。
-  const parts = bodies.map(body => readContent(body, { exclude, reference, visualText: rules.visualText }));
+  const parts = bodies.map(body => readContent(body, { exclude, reference, visualText: rules.visualText, block: rules.block }));
   const markdown = parts.map(part => part?.markdown).filter(Boolean).join("\n\n");
   const attachments = parts.flatMap(part => part?.attachments ?? []);
+  for (const card of rules.extraFiles ?? []) {
+    if (card.closest(cards + ", " + rules.exclude)) continue;
+    const name = label(card.getAttribute("aria-label"));
+    if (name) attachments.push({ kind: "file", name });
+  }
   if (!bodies.includes(scope)) {
     for (const card of outermost(scope, cards + ", a[download], img[alt]:not([alt=''])")) {
       if (card.closest(rules.exclude) || bodies.some(body => body.contains(card))) continue;
