@@ -8,10 +8,12 @@ export interface Provider {
   rows: string;
   stop: string;
   exclude: string;
+  independentBusy?: string;
   selectionId?: (root: HTMLElement) => string | undefined;
   read(row: HTMLElement, blocks?: ScanBlocks): (ObservedTurn & { ordinal?: Element }) | null;
   blocks?(): ScanBlocks;
-  loadingHistory?(root: HTMLElement, first: Element): boolean;
+  beforeScroll?(root: HTMLElement, deltaY: number): void;
+  loadingHistory?(root: HTMLElement, first: Element, atTop: boolean): boolean;
   unsupported?: (root: HTMLElement) => boolean;
   answers: (root: HTMLElement) => Iterable<[string, string]>;
 }
@@ -118,6 +120,7 @@ export function conversationPage(route: ConversationRoute, provider: Provider): 
   return {
     target,
     blocks: provider.blocks,
+    beforeScroll: deltaY => provider.beforeScroll?.(root, deltaY),
     beginScan() {
       cacheObserver?.disconnect();
       readCache = new WeakMap();
@@ -167,8 +170,9 @@ export function conversationPage(route: ConversationRoute, provider: Provider): 
         atEnd: scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 1 &&
           total !== undefined && turns.at(-1)?.position === total || undefined,
         loading: root.getAttribute("aria-busy") === "true" || scroll.getAttribute("aria-busy") === "true" ||
-          (scroll.scrollTop <= 0 && !!turns[0] && !!provider.loadingHistory?.(root, turns[0].element)) ||
-          [...root.querySelectorAll("[aria-busy=true]")].some(el => visible(el) && !el.closest(provider.exclude))
+          (!!turns[0] && !!provider.loadingHistory?.(root, turns[0].element, scroll.scrollTop <= 0)) ||
+          [...root.querySelectorAll("[aria-busy=true]")].some(el => visible(el) && !el.closest(provider.exclude) &&
+            (!provider.independentBusy || !el.closest(provider.independentBusy)))
       };
     }
   };

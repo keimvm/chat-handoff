@@ -1,5 +1,5 @@
 import { TurnCollector } from "../core/collector";
-import { scanImages } from "./images";
+import { scanAttachments } from "./attachments";
 import { CaptureError } from "../core/conversation";
 import type { ConversationTurn, Observation, ObservedTurn, Target, Warning } from "../core/conversation";
 
@@ -18,6 +18,7 @@ export interface ConversationPage {
   observe(blocks?: ScanBlocks): Observation<Row>;
   blocks?(): ScanBlocks;
   beginScan?(): () => void;
+  beforeScroll?(deltaY: number): void;
 }
 
 export interface ScanOptions {
@@ -25,7 +26,7 @@ export interface ScanOptions {
   timeoutMs: number;
   maxStalls: number;
   topSettleMs?: number;
-  includeImages?: boolean;
+  includeAttachments?: boolean;
   onProgress?: (count: number) => void;
 }
 
@@ -117,12 +118,16 @@ export async function scan(page: ConversationPage, target: Target, options: Scan
   };
   check();
   const startedAt = performance.now();
-  const deadline = startedAt + timeoutMs;
+  let deadline = startedAt + timeoutMs;
   const root = page.scrollRoot();
+  function moveTo(top: number) {
+    if (top !== root.scrollTop) page.beforeScroll?.(top - root.scrollTop);
+    root.scrollTo({ top, behavior: "instant" });
+  }
   const initialTop = root.scrollTop;
   const startedAtEnd = initialTop > 0 && initialTop + root.clientHeight >= root.scrollHeight - 1;
   const collector = new TurnCollector();
-  const images = options.includeImages ? scanImages() : undefined;
+  const attachments = options.includeAttachments ? scanAttachments() : undefined;
   const blocks = page.blocks?.();
   let anchor: ReturnType<typeof readingPosition>;
   let moved = false;
@@ -151,10 +156,14 @@ export async function scan(page: ConversationPage, target: Target, options: Scan
       check();
       if (!moved && !anchor && !window.loading) anchor = readingPosition(root, window.turns);
       const before = collector.count;
-      collector.observe(window, images?.observe);
+      collector.observe(window, attachments?.observe);
       if (collector.count !== before) onProgress?.(collector.count);
       check();
-      // メニュー操作中に回答が変わった可能性があるため、移動前に同じ位置でもう一度照合する。
+      // ファイル取得やメニュー操作中に回答が変わる可能性があるため、移動前にもう一度照合する。
+      if (attachments && !window.loading && await attachments.resolve(signal)) {
+        deadline = startedAt + timeoutMs + attachments.elapsedMs;
+        continue;
+      }
       if (blocks && !window.loading && await blocks.resolve(signal, deadline)) continue;
       const now = performance.now();
       if (now >= deadline) {
@@ -205,8 +214,8 @@ export async function scan(page: ConversationPage, target: Target, options: Scan
               topSince = now;
               // overflow-anchor: none 等で scrollTop が 0 のまま先頭追加された場合、次の読み込み契機を再発火させる。
               if (scrollable) {
-                root.scrollTo({ top: 1, behavior: "instant" });
-                root.scrollTo({ top: 0, behavior: "instant" });
+                moveTo(1);
+                moveTo(0);
                 moved = true;
               }
             } else if (now - topSince >= topSettleMs) {
@@ -243,7 +252,7 @@ export async function scan(page: ConversationPage, target: Target, options: Scan
       } else {
         const step = Math.max(1, Math.floor(root.clientHeight * 0.75));
         const nextTop = descending ? top + step : Math.max(0, top - step);
-        root.scrollTo({ top: nextTop, behavior: "instant" });
+        moveTo(nextTop);
         moved = true;
         waitBudget = Math.min(waitBudget, 100);
       }
@@ -256,7 +265,7 @@ export async function scan(page: ConversationPage, target: Target, options: Scan
       if (moved) {
         checkTarget(page, target, true);
         // 過去ログの追加後、末尾の発言は元の scrollTop にはない。
-        root.scrollTo({ top: startedAtEnd ? root.scrollHeight : initialTop, behavior: "instant" });
+        moveTo(startedAtEnd ? root.scrollHeight : initialTop);
         await waitForUpdate(root, "scroll", 100);
         const original = anchor;
         const find = () => {
@@ -277,7 +286,7 @@ export async function scan(page: ConversationPage, target: Target, options: Scan
               break;
             }
             checkTarget(page, target, true);
-            root.scrollTo({ top: root.scrollTop + delta, behavior: "instant" });
+            moveTo(root.scrollTop + delta);
           }
           if (performance.now() >= restoreDeadline) break;
           await waitForUpdate(root, match ? "scroll" : "settle", Math.min(settlePollMs, restoreDeadline - performance.now()));
@@ -297,5 +306,5 @@ export async function scan(page: ConversationPage, target: Target, options: Scan
     if (!result.turns.length) throw new CaptureError("empty");
   }
   if (result.turns.length !== collector.count) onProgress?.(result.turns.length);
-  return { ...result, restored, images: images?.captured };
+  return { ...result, restored, attachments };
 }

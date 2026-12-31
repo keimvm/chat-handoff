@@ -64,7 +64,7 @@ export async function verifyImages({ page, open, downloads }) {
   assert.doesNotMatch(copy, /data:image|images\/|private-marker/);
   await popup.click("save");
   await popup.state("success");
-  assert.match(await popup.text(), /画像 2 枚を含む ZIP/);
+  assert.equal(await popup.evaluate("document.getElementById('statusLabel').innerText"), "ZIP の保存を開始（画像 2 枚）");
   const archive = await download(".zip");
   const status = await popup.evaluate("document.getElementById('statusDetail').textContent");
   const result = evaluateZip(archive, { source, status, turns: [

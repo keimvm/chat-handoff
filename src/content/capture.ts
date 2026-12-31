@@ -43,30 +43,33 @@ export class CaptureEngine {
     this.clear();
     try {
       if (!this.target) throw new CaptureError("unknown-target");
-      const { turns, reasons, restored, images } = await scan(this.page, this.target, options);
+      const { turns, reasons, restored, attachments } = await scan(this.page, this.target, options);
       if (options.signal.aborted) throw new CaptureError("cancelled");
       checkTarget(this.page, this.target);
       const id = this.nextId++;
       // 走査順ではなく、最終的に出力する発言と添付の順番で採番する。
-      const files: string[] = [];
+      const images: string[] = [];
+      const files: { name: string; data: string }[] = [];
       const numbers = new Map<Reference, number>();
-      if (images) {
-        let missing = false;
+      if (attachments) {
         for (const turn of turns) {
           for (const item of turn.attachments ?? []) {
-            if (item.kind !== "image") continue;
-            const png = images.get(item);
-            if (png) numbers.set(item, files.push(png));
-            else missing = true;
+            const data = attachments.captured.get(item);
+            if (item.kind === "image") {
+              if (data) numbers.set(item, images.push(data));
+              else if (!reasons.includes("missing-image")) reasons.push("missing-image");
+            } else if (attachments.isGenerated(item)) {
+              if (data !== undefined) numbers.set(item, files.push({ name: item.name, data }));
+              else if (!reasons.includes("missing-file")) reasons.push("missing-file");
+            }
           }
         }
-        if (missing) reasons.push("missing-image");
       }
       const markdown = conversationCopy(turns, numbers);
       const partial = reasons.length > 0;
       const discard = () => this.clear(id);
       this.pending = {
-        id, partial, body: images ? JSON.stringify({ markdown, files }) : markdown,
+        id, partial, body: attachments ? JSON.stringify({ markdown, images, files }) : markdown,
         detach: () => options.signal.removeEventListener("abort", discard)
       };
       options.signal.addEventListener("abort", discard, { once: true });

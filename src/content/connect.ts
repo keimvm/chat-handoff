@@ -1,4 +1,4 @@
-import { CaptureError } from "../core/conversation";
+import { CaptureError, captureLimits } from "../core/conversation";
 import { fromPopup, serve, tabChannel } from "../protocol/port";
 import { chatgpt } from "../providers/chatgpt";
 import { gemini } from "../providers/gemini";
@@ -36,7 +36,8 @@ if (!scope.handoffListening) {
       switch (command.type) {
         case "capture": {
           const scan = engine.capture({
-            signal, onProgress: progress, maxStalls: 25, timeoutMs: 60000, includeImages: command.includeImages
+            signal, onProgress: progress, maxStalls: 25, timeoutMs: captureLimits.conversationMs,
+            includeAttachments: command.includeAttachments
           });
           finishing = scan;
           const result = await scan;

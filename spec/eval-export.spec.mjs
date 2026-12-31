@@ -95,6 +95,20 @@ it("Markdown が一致しても ZIP 内の画像の不足、形式違い、余�
   }
 });
 
+it("画像がない ZIP でも生成ファイルの参照先と過不足を照合する", () => {
+  const reference = structuredClone(expected);
+  const name = "files/変更 #1.patch";
+  const attachments = ["- File: [変更 #1.patch](files/%E5%A4%89%E6%9B%B4%20%231.patch)"];
+  reference.turns[2].attachments = attachments;
+  const markdown = exported + "\nReferenced Attachments:\n" + attachments.join("\n") + "\n";
+  const evaluate = files => evaluateZip(zipSync({ "conversation.md": strToU8(markdown), ...files }, { level: 0 }), reference);
+  const file = strToU8("内容");
+  expect(evaluate({ [name]: file }).pass).toBe(true);
+  for (const files of [{}, { "files/other": file }, { [name]: file, extra: file }]) {
+    expect(evaluate(files)).toMatchObject({ pass: false, failures: ["files"] });
+  }
+});
+
 it("空白を無視した照合だけでコードブロックを合格にしない", () => {
   const code = "```js\n  sample()\n```";
   const reference = {

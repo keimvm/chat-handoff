@@ -27,6 +27,22 @@ it.each(["fetch('')", "new XMLHttpRequest()", "navigator.sendBeacon('')"])("外�
   expect(() => validatePrivacy("src/content/test.ts", source)).toThrow(/外部送信/);
 });
 
+it("ChatGPT の生成ファイルの読み出し以外の通信や設定変更を拒否する", () => {
+  const local = "fetch(`blob:${location.origin}/${id}`, { signal })";
+  const signed = 'fetch(`https://${region}.oaiusercontent.com/files/${id}/raw${query}`, ' +
+    '{ credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", signal })';
+  for (const file of ["src/providers/chatgpt-files.ts", "dist/content.js"]) {
+    expect(() => validatePrivacy(file, local + ";" + signed)).not.toThrow();
+    for (const invalid of ["fetch(url)", local.replace("blob:", "https:"), local.replace("location.origin", "other"),
+      local.replace("signal", 'signal, method: "POST"'), local + ";fetch(url)", local + ";navigator.sendBeacon('')",
+      signed.replace("omit", "include"), signed.replace("error", "follow"), signed.replace("no-referrer", "origin"),
+      signed.replace("oaiusercontent.com", "oaiusercontent.com.invalid"), signed.replace("signal", 'method: "POST", signal')]) {
+      expect(() => validatePrivacy(file, invalid)).toThrow(/外部送信/);
+    }
+  }
+  expect(() => validatePrivacy("dist/popup.js", local)).toThrow(/外部送信/);
+});
+
 it.each(["chrome.storage", "localStorage", "sessionStorage", "indexedDB", "caches"])("永続保存を検出する %s", source => {
   expect(() => validatePrivacy("dist/popup.js", source)).toThrow(/永続保存/);
 });

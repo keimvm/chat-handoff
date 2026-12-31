@@ -8,6 +8,7 @@ import { chromium } from "playwright-core";
 import { verifyProviders } from "./verify-providers.mjs";
 import { verifyChatGPTHistory } from "./verify-chatgpt-history.mjs";
 import { verifyImages } from "./verify-images.mjs";
+import { verifyGeneratedFiles } from "./verify-generated-files.mjs";
 
 const extension = resolve("dist");
 const context = await chromium.launchPersistentContext("", {
@@ -64,13 +65,25 @@ try {
 
   let popup = await open();
   await popup.state("ready");
+  assert.deepEqual(await popup.evaluate(`[...document.querySelectorAll("button:enabled")]
+    .filter(button => button.checkVisibility()).map(button => [
+      button.id,
+      document.getElementById(button.getAttribute("aria-labelledby")).innerText,
+      document.getElementById(button.getAttribute("aria-describedby")).innerText
+    ])`), [
+    ["copy", "テキストだけをコピー", "Markdown 形式（添付は名前や説明のみ）"],
+    ["save", "会話を ZIP で保存", "画像・生成ファイルのみ同梱。なければ .md"]
+  ]);
+  assert.equal(await popup.evaluate("document.getElementById('status').checkVisibility()"), false);
   await popup.click("copy");
   await popup.state("success");
   assert.deepEqual(await popup.evaluate("copies"), [expected]);
+  assert.equal(await popup.evaluate("document.getElementById('status').innerText"), "全 2 件をクリップボードにコピーしました。");
   await popup.click("save");
   await popup.state("success");
+  assert.equal(await popup.evaluate("document.getElementById('statusLabel').innerText"), "Markdown（.md）の保存を開始");
   await checkDownload(1, "経過 報告 要点");
-  console.log("OK 全件のコピーと .md ファイルの名前・内容");
+  console.log("OK 操作名と補足、全件のコピーと .md ファイルの名前・内容");
 
   await changeTotal(3);
   await page.evaluate(() => { document.title = "変更後の会話名"; });
@@ -120,11 +133,18 @@ try {
   await popup.state("warning");
   await popup.click("partial");
   await popup.state("error");
+  assert.match(await popup.text(), /テキストを \.md で保存/);
+  assert.match(await popup.text(), /診断情報/);
+  assert.doesNotMatch(await popup.text(), /Trace ID|handoff-|private-marker|質問|回答/);
+  await popup.evaluate("document.querySelector('#trace summary').click()");
   assert.match(await popup.text(), /Trace ID/);
+  assert.match(await popup.text(), /handoff-[0-9a-f]{8}/);
+  assert.equal(await popup.evaluate("document.getElementById('traceStage').innerText"), "copy");
   assert.doesNotMatch(await popup.text(), /private-marker|質問|回答/);
   await page.evaluate(() => { document.querySelector("article").textContent = "再取得禁止"; });
   await popup.click("recover");
   await popup.state("success");
+  assert.doesNotMatch(await popup.text(), /診断情報|Trace ID/);
   await checkDownload(3, "コピー失敗");
   console.log("OK コピー失敗時の部分保存と診断情報");
 
@@ -181,8 +201,11 @@ try {
   popup = await open();
   await popup.click("copy");
   await page.waitForFunction(() => document.querySelector("main").scrollTop < 1867);
+  assert.match(await popup.text(), /コピーの準備中/);
+  assert.equal(await popup.evaluate("document.querySelectorAll('#actions button:disabled').length"), 2);
   assert.match(await popup.text(), /件を確認/);
   await popup.state("success");
+  assert.equal(await popup.evaluate("document.querySelectorAll('#actions button:enabled').length"), 2);
   const messages = Array.from({ length: 60 }, (_, i) =>
     "### " + (i % 2 ? "Assistant" : "User") + "\n\n発言 " + i);
   assert.deepEqual(await popup.evaluate("copies"), ["## Conversation\n\n" + messages.join("\n\n") + "\n"]);
@@ -210,6 +233,7 @@ try {
   await verifyProviders({ page, open, checkDownload, fileNames });
   await verifyChatGPTHistory({ page, open, checkDownload, fileNames });
   await verifyImages({ page, open, downloads });
+  await verifyGeneratedFiles({ page, open, downloads });
 } finally {
   await context.close();
   await rm(downloads, { recursive: true, force: true });

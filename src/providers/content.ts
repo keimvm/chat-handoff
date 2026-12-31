@@ -1,5 +1,5 @@
 import { readContent } from "../content/structure";
-import { imageReference } from "../content/images";
+import { imageReference } from "../content/attachments";
 import type { Reference } from "../core/conversation";
 import { outermost, visible } from "./page";
 
@@ -12,13 +12,14 @@ interface Content {
   visualText?: string;
   exclude: string;
   file: string;
+  generatedFile?: (element: Element, hasImage: boolean) => Reference | undefined;
   extraFiles?: HTMLElement[];
   block?: (element: Element) => string | undefined;
   artifact: string;
 }
 
 // 名前や説明にリンク先を流用しない。成果物は見出しだけを読み、別画面の本文には入らない。
-function label(value?: string | null) {
+export function label(value?: string | null) {
   const text = value?.trim();
   return text && !/(?:https?:\/\/|blob:|data:|sandbox:)/i.test(text) ? text : undefined;
 }
@@ -70,12 +71,14 @@ export function readMessage(scope: HTMLElement, rules: Content, messages = [scop
         (img.closest(generated) || (img.width > 32 && img.height > 32)));
       return preview && reference(preview);
     }
+    const image = artifact ? undefined : [...el.querySelectorAll("img")].find(contentImage);
+    const generatedFile = !artifact && rules.generatedFile?.(el, !!image);
+    if (generatedFile) return generatedFile;
     const title = field(el, "[data-testid=writing-block-header-surface], [data-testid=artifact-title], " +
       "[data-testid=file-name], .file-name, .filename, .artifact-title, h3, h4") ||
       label(el.getAttribute("title")) || label(el.getAttribute("aria-label"));
     const caption = field(el, "figcaption, [data-testid=artifact-description], .artifact-description, .file-description");
     if (artifact) return { kind: "artifact", name: title || "Artifact", caption };
-    const image = [...el.querySelectorAll("img")].find(contentImage);
     const altText = label(image?.getAttribute("alt"));
     const text = visibleText(el).trim();
     const name = title || (text !== el.getAttribute("href") && label(text)) || label(el.getAttribute("download")) || altText;
