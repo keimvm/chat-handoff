@@ -46,6 +46,12 @@ export function validateDistribution(dir) {
 }
 
 export function validatePrivacy(file, source) {
+  // 生成ファイルの読み出しに限り、固定の宛先とオプションを持つ GET だけを許可する。
+  if (/(?:^|\/)(?:src\/providers\/chatgpt-files\.ts|dist\/content\.js)$/.test(file.replaceAll("\\", "/"))) {
+    const local = /\bfetch\(`blob:\$\{location\.origin\}\/\$\{[\w$]+\}`,\s*\{\s*signal(?::\s*[\w$]+)?\s*\}\)/;
+    const signed = /\bfetch\(`https:\/\/\$\{[\w$]+\}\.oaiusercontent\.com\/files\/\$\{[\w$]+\}\/raw\$\{[\w$]+\}`,\s*\{\s*credentials:\s*["`]omit["`],\s*redirect:\s*["`]error["`],\s*referrerPolicy:\s*["`]no-referrer["`],\s*signal(?::\s*[\w$]+)?\s*\}\)/;
+    source = source.replace(local, "").replace(signed, "");
+  }
   if (/\bfetch\s*\(|\bXMLHttpRequest\b|\bnavigator\.sendBeacon\s*\(/.test(source)) {
     throw new Error(`外部送信 API は使用できません (${file})`);
   }

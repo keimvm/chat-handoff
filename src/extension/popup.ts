@@ -7,13 +7,16 @@ import type { ConversationRoute } from "../providers/routes";
 import { copyBody, downloadPayload, prepareDownload, startDownload } from "./delivery";
 
 const element = (id: string) => document.getElementById(id)!;
+const actionButtons = document.querySelectorAll<HTMLButtonElement>("#actions button");
 document.querySelector("img")!.src = chrome.runtime.getURL("icons/icon-48.png");
+
 function warningDetail(reasons: Warning[]) {
   const parts: string[] = [];
   if (reasons.includes("timeout")) parts.push("制限時間に達しました。");
   if (reasons.includes("stalled")) parts.push("読み込みが止まりました。");
   if (reasons.includes("missing-diagram")) parts.push("一部の図のソースコードを取得できませんでした。");
-  if (reasons.includes("missing-image")) parts.push("読み取れない画像があります。その画像は名前や説明だけを残します。");
+  if (reasons.includes("missing-image")) parts.push("読み取れない画像は名前や説明のみです。");
+  if (reasons.includes("missing-file")) parts.push("取得できない生成ファイルは名前のみです。");
   if (reasons.includes("single-window")) {
     parts.push("発言を照合できず、一度に表示された範囲だけを取得しました。");
   } else {
@@ -40,15 +43,17 @@ let pending: { action: Action; report: Report } | undefined;
 let recovery: { report: Report; body: string } | undefined;
 let closed = false;
 
-function show(state: "checking" | "ready" | "warning" | "error" | "success", title: string, detail: string) {
+function show(state: "checking" | "ready" | "warning" | "error" | "success", title = "", detail = "") {
   element("status").dataset.state = state;
   element("statusLabel").textContent = title;
   element("statusDetail").textContent = detail;
-  element("actions").hidden = state !== "ready" && state !== "success";
+  element("actions").hidden = state === "warning" || state === "error";
+  for (const button of actionButtons) button.disabled = state === "checking";
   element("warning").hidden = state !== "warning";
   element("recover").hidden = !recovery;
   element("trace").hidden = state !== "error";
   if (state === "error") {
+    element("trace").removeAttribute("open");
     element("traceId").textContent = "handoff-" + crypto.randomUUID().slice(0, 8);
     element("traceStage").textContent = stage;
   }
@@ -100,24 +105,36 @@ async function initialize() {
   conversation = route;
   element("service").textContent = route.service;
   element("service").hidden = false;
-  show("ready", "この会話を書き出す", "保存時は出典 URL と日時を加えます。画像があれば Markdown と画像を ZIP にまとめます。コピーには画像の名前や説明だけを含めます。");
+  if (route.service !== "ChatGPT") {
+    element("saveLabel").textContent = "会話と画像を ZIP で保存";
+    element("saveHint").textContent = "画像がない場合は .md";
+  }
+  show("ready");
+}
+
+function preparing(action: Action, detail: string) {
+  show("checking", action === "copy" ? "コピーの準備中" : "保存の準備中", detail);
+}
+
+function onlyAttachmentsMissing(report: Report) {
+  return report.state === "warning" &&
+    report.reasons.every(reason => reason === "missing-image" || reason === "missing-file");
 }
 
 async function capture(action: Action) {
   pending = undefined;
   element("restore").hidden = true;
   stage = "capture";
-  const progress = (count: number) => show("checking", count ? `取得中…  ${count} 件を確認` : "発言を取得しています…",
-    "画面をスクロールして会話を確認します。閉じると取得を中止します。");
+  const progress = (count: number) => preparing(action,
+    (count ? `発言 ${count} 件を確認。` : "自動スクロール中。") + "閉じると中止します。");
   progress(0);
-  const report = captureReport(await tab.request({ type: "capture", includeImages: action === "save" }, progress));
+  const report = captureReport(await tab.request({ type: "capture", includeAttachments: action === "save" }, progress));
   element("restore").hidden = report.restored;
   if (report.state === "warning") {
     pending = { action, report };
     element("partial").textContent = action === "copy" ? "取得できた分だけコピー" : "取得できた分だけ保存";
-    const imageOnly = report.reasons.length === 1 && report.reasons[0] === "missing-image";
-    show("warning", `${report.count} 件取得・${imageOnly ? "一部の画像を保存できません" : "全件かどうか未確認"}`,
-      warningDetail(report.reasons) +
+    show("warning", onlyAttachmentsMissing(report) ? "一部の添付を保存できません" : "全件かどうか未確認",
+      warningDetail(report.reasons) + `\n発言を ${report.count} 件取得。` +
       (action === "copy" ? "まだコピーしていません。" : "まだ保存していません。"));
     return;
   }
@@ -137,7 +154,7 @@ async function verify(report: Report) {
 async function transfer(action: Action, report: Report) {
   pending = undefined;
   stage = "transfer";
-  show("checking", `${report.count} 件の発言を取得しました`, action === "copy" ? "コピーを準備しています…" : "保存を準備しています…");
+  preparing(action, `発言 ${report.count} 件を取得しました。`);
   const { id } = report;
   const header = await tab.request({ type: "prepare", id, partial: report.state === "warning" });
   const { body } = await receiveBody(id, header, {
@@ -145,39 +162,43 @@ async function transfer(action: Action, report: Report) {
     verify: () => verify(report)
   });
   if (closed) return;
-  if (action === "save") {
-    const { markdown, files } = downloadPayload(body);
-    return save(report, markdown, files);
-  }
+  if (action === "save") return save(report, downloadPayload(body));
   stage = "copy";
   const outcome = await copyBody(id, body, async () => { await verify(report); stage = "copy"; });
   if (closed) return;
   if (outcome !== "copied") {
     recovery = { report, body };
     show("error", outcome === "failed" ? "コピーできませんでした" : "コピー結果を確認できません",
-      scope(report) + "を、再取得せずに .md ファイルで保存できます。");
+      scope(report) + "を保存できます。");
     return;
   }
-  await success(report, "コピーしました");
+  const copied = report.state === "warning" ? "をコピーしました。" : "をクリップボードにコピーしました。";
+  await success(report, "", scope(report) + copied);
 }
 
 function scope(report: Report) {
   return report.state === "warning" ? `取得できた ${report.count} 件のみ` : `全 ${report.count} 件`;
 }
 
-async function save(report: Report, body: string, files: Uint8Array[] = []) {
+async function save(report: Report, payload: ReturnType<typeof downloadPayload>) {
   stage = "save";
-  const download = prepareDownload(body, conversation.service, conversation.source, report.title, files);
-  if (files.length) await verify(report);
+  const download = prepareDownload(payload, conversation.service, conversation.source, report.title);
+  const { images, files } = payload;
+  const contents = [images.length && `画像 ${images.length} 枚`, files.length && `ファイル ${files.length} 件`].filter(Boolean).join("・");
+  if (contents) await verify(report);
   if (closed) return;
   stage = "save";
   startDownload(download);
-  await success(report, files.length ? `画像 ${files.length} 枚を含む ZIP の保存を開始しました` : "保存を開始しました");
+  const title = contents ? `ZIP の保存を開始（${contents}）` : "Markdown（.md）の保存を開始";
+  const detail = onlyAttachmentsMissing(report)
+    ? `発言 ${report.count} 件。${contents ? "一部の" : ""}添付は名前や説明のみ。`
+    : scope(report) + (report.state === "warning" ? "を保存します。" : "に出典 URL と日時を加えました。");
+  await success(report, title, detail);
 }
 
-async function success(report: Report, title: string) {
+async function success(report: Report, title: string, detail: string) {
   await tab.request({ type: "clear", id: report.id });
-  show("success", title, scope(report) + (stage === "save" ? "に出典 URL と日時を加えました。" : "をクリップボードにコピーしました。"));
+  show("success", title, detail);
 }
 
 element("copy").onclick = () => capture("copy").catch(fail);
@@ -188,8 +209,8 @@ element("recover").onclick = () => {
   if (!recovery) return;
   const { report, body } = recovery;
   recovery = undefined;
-  show("checking", "会話を再確認しています…", "");
-  verify(report).then(() => save(report, body)).catch(fail);
+  show("checking", "会話を再確認しています…");
+  verify(report).then(() => save(report, { markdown: body, images: [], files: [] })).catch(fail);
 };
 window.addEventListener("pagehide", close, { once: true });
 initialize().catch(fail);

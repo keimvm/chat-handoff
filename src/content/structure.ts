@@ -83,7 +83,8 @@ export function readContent(root: Element, rules: ContentRules = {}) {
     switch (node.localName) {
       case "pre": {
         const code = node.querySelector(":scope > code");
-        const language = code?.className.match(/(?:^|\s)language-([\w-]+)/)?.[1] ?? "";
+        const language = code?.className.match(/(?:^|\s)language-([\w-]+)/)?.[1] ??
+          code?.getAttribute("data-code-language")?.match(/^[\w-]+$/)?.[0] ?? "";
         const block = codeBlock(code ? render(code, true) : children(node, true), language);
         return block ? block + "\n\n" : "";
       }

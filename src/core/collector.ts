@@ -37,7 +37,7 @@ export class TurnCollector {
     return this.unidentified ? this.largest.length : this.entries.size;
   }
 
-  observe(window: Observation, onImage?: (saved: Reference, observed: Reference) => void) {
+  observe(window: Observation, onAttachment?: (saved: Reference, observed: Reference, identified: boolean) => void) {
     if (window.loading || !window.turns.length) return;
     this.start ||= window.atStart === true;
     this.end ||= window.atEnd === true;
@@ -65,10 +65,10 @@ export class TurnCollector {
           JSON.stringify(entry.turn.attachments) !== JSON.stringify(turn.attachments)) {
         throw new CaptureError("turn-conflict");
       }
-      // 同じ発言の再描画時も、確定した添付の順番で画像を対応付ける。
+      // 同じ発言の再描画時も、確定した順番で添付を対応付ける。
       snapshot.push(entry.turn);
-      if (onImage) entry.turn.attachments?.forEach((item, index) => {
-        if (item.kind === "image") onImage(item, row.attachments![index]!);
+      if (onAttachment) entry.turn.attachments?.forEach((item, index) => {
+        onAttachment(item, row.attachments![index]!, !!id || !!position);
       });
       if (!id && !position) {
         this.unidentified = true;

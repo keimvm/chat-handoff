@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from "fflate";
 import { CaptureError } from "../core/conversation";
-import { conversationExport, imagePath } from "../core/markdown";
+import { conversationExport, filePaths, imagePath } from "../core/markdown";
 import { clipboardChannel, connect } from "../protocol/port";
 import { chunkSize } from "../protocol/transfer";
 import type { Service } from "../core/conversation";
@@ -37,20 +37,35 @@ export async function copyBody(id: number, body: string, verify: () => Promise<v
   }
 }
 
-export function downloadPayload(body: string) {
-  const data: unknown = JSON.parse(body);
-  if (!data || typeof data !== "object" || !("markdown" in data) || typeof data.markdown !== "string" ||
-      !data.markdown.startsWith("## Conversation\n") || !("files" in data) || !Array.isArray(data.files)) {
-    throw new CaptureError("invalid-transfer");
-  }
-  const files: Uint8Array[] = data.files.map((png: unknown) => {
-    if (typeof png !== "string" || !png.startsWith("iVBORw0KGgo")) throw new CaptureError("invalid-transfer");
-    const binary = atob(png);
+function decode(data: unknown) {
+  if (typeof data !== "string") throw new CaptureError("invalid-transfer");
+  try {
+    const binary = atob(data);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
     return bytes;
+  } catch {
+    throw new CaptureError("invalid-transfer");
+  }
+}
+
+export function downloadPayload(body: string) {
+  const data: unknown = JSON.parse(body);
+  if (!data || typeof data !== "object" || !("markdown" in data) || typeof data.markdown !== "string" ||
+      !data.markdown.startsWith("## Conversation\n") || !("images" in data) || !Array.isArray(data.images) ||
+      !("files" in data) || !Array.isArray(data.files)) {
+    throw new CaptureError("invalid-transfer");
+  }
+  const images = data.images.map((png: unknown) => {
+    if (typeof png !== "string" || !png.startsWith("iVBORw0KGgo")) throw new CaptureError("invalid-transfer");
+    return decode(png);
   });
-  return { markdown: data.markdown, files };
+  const files = data.files.map((file: unknown) => {
+    if (!file || typeof file !== "object" || !("name" in file) || typeof file.name !== "string" ||
+        !file.name || !("data" in file)) throw new CaptureError("invalid-transfer");
+    return { name: file.name, bytes: decode(file.data) };
+  });
+  return { markdown: data.markdown, images, files };
 }
 
 // タブ名からサービス名を除き、OS で使えない文字を空白にする。日時は利用者の地域の時刻。
@@ -64,16 +79,18 @@ export function downloadName(title: string, service: Service, date: Date) {
   return short + "_" + local.toISOString().slice(0, 19).replace("T", "_").replaceAll(":", "-");
 }
 
-export function prepareDownload(body: string, service: Service, source: string, title: string, files: Uint8Array[]) {
+export function prepareDownload(payload: ReturnType<typeof downloadPayload>, service: Service, source: string, title: string) {
+  const { images, files } = payload;
   const date = new Date();
-  const markdown = conversationExport(body, service, source, date);
+  const markdown = conversationExport(payload.markdown, service, source, date);
   const name = downloadName(title, service, date);
-  if (!files.length) {
+  if (!images.length && !files.length) {
     return { name: name + ".md", blob: new Blob([markdown], { type: "text/markdown;charset=utf-8" }) };
   }
-  // アーカイブ内のパスはすべて固定。添付名に含まれる区切り文字や重複に影響されない。
   const entries: Record<string, Uint8Array> = { "conversation.md": strToU8(markdown) };
-  files.forEach((file, index) => { entries[imagePath(index + 1)] = file; });
+  images.forEach((image, index) => { entries[imagePath(index + 1)] = image; });
+  const filePath = filePaths();
+  for (const file of files) entries[filePath(file.name)] = file.bytes;
   const zip = zipSync(entries, { level: 0 });
   return { name: name + ".zip", blob: new Blob([zip], { type: "application/zip" }) };
 }

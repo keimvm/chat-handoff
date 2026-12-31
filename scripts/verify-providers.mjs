@@ -208,6 +208,9 @@ export async function verifyProviders({ page, open, checkDownload, fileNames }) 
     const popup = await fixture(url, html, name + " - " + (service === "Gemini" ? "Google Gemini" : service));
     await popup.state("ready");
     assert.equal(await popup.evaluate("document.getElementById('service').textContent"), service);
+    if (service !== "ChatGPT") {
+      assert.equal(await popup.evaluate("document.getElementById('save').innerText"), "会話と画像を ZIP で保存\n画像がない場合は .md");
+    }
     for (const action of ["copy", "save"]) {
       const before = (await fileNames()).length;
       await popup.click(action);

@@ -1,5 +1,8 @@
 export type Service = "ChatGPT" | "Gemini" | "Claude";
 
+// 会話の走査と生成ファイルの取得には別々の制限を設ける。ポップアップも同じ上限を使う。
+export const captureLimits = { conversationMs: 60_000, filesMs: 120_000, perFileMs: 15_000 } as const;
+
 export interface Target {
   service: Service;
   conversationId: string;
@@ -37,7 +40,7 @@ export interface Observation<T extends ObservedTurn = ObservedTurn> {
 
 export const warnings = [
   "unknown-start", "unknown-end", "unknown-total", "inconsistent-total",
-  "unknown-positions", "gap", "single-window", "stalled", "timeout", "missing-diagram", "missing-image"
+  "unknown-positions", "gap", "single-window", "stalled", "timeout", "missing-diagram", "missing-image", "missing-file"
 ] as const;
 export type Warning = typeof warnings[number];
 

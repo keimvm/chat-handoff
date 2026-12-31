@@ -1,4 +1,4 @@
-import { CaptureError, failures, warnings } from "../core/conversation";
+import { CaptureError, captureLimits, failures, warnings } from "../core/conversation";
 import type { CaptureResult } from "../content/capture";
 import { chunkSize } from "./transfer";
 
@@ -7,7 +7,7 @@ export const clipboardChannel = "handoff.clipboard";
 
 export type Command =
   | { type: "check"; source: string }
-  | { type: "capture"; includeImages: boolean }
+  | { type: "capture"; includeAttachments: boolean }
   | { type: "prepare"; id: number; partial: boolean }
   | { type: "read"; id: number; offset: number }
   | { type: "verify" | "clear" | "write"; id: number }
@@ -25,7 +25,7 @@ function integer(value: unknown, min = 1): value is number {
 export function validCommand(value: unknown): value is Command {
   if (!record(value)) return false;
   if (value.type === "check") return typeof value.source === "string";
-  if (value.type === "capture") return typeof value.includeImages === "boolean";
+  if (value.type === "capture") return typeof value.includeAttachments === "boolean";
   if (!integer(value.id)) return false;
   switch (value.type) {
     case "prepare": return typeof value.partial === "boolean";
@@ -146,7 +146,10 @@ export function connect(port: chrome.runtime.Port, onDisconnect?: () => void) {
     return new Promise<unknown>((resolve, reject) => {
       if (closed) throw new CaptureError("unavailable");
       if (pending) throw new CaptureError("busy");
-      const timer = window.setTimeout(close, command.type === "capture" ? 65000 : 10000);
+      const timeout = command.type === "capture"
+        ? captureLimits.conversationMs + (command.includeAttachments ? captureLimits.filesMs : 0) + 5000
+        : 10000;
+      const timer = window.setTimeout(close, timeout);
       pending = { resolve, reject, progress, timer };
       try {
         port.postMessage({ seq: ++seq, command });

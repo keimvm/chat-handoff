@@ -29,7 +29,9 @@ export function evaluateExport(markdown, { source, status, turns }) {
 
   const failures = [];
   const header = markdown.match(/^# ChatGPT Conversation Export\n\n- Source: (\S+)\n- Exported at: (\S+)\n\n## Conversation\n\n/);
-  if (!header || header[1] !== source || !/^https:\/\/chatgpt\.com\/(?:g\/g-p-[\w-]+\/)?c\/[\w-]+\/?$/.test(source) ||
+  const conversation = /^https:\/\/chatgpt\.com\/(?:g\/g-p-[\w-]+\/)?c\/[\w-]+\/?$/;
+  const share = /^https:\/\/chatgpt\.com\/share\/[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}\/?$/i;
+  if (!header || header[1] !== source || !(conversation.test(source) || share.test(source)) ||
       new Date(header[2]).toJSON() !== header[2]) failures.push("header");
   const actual = markdown.slice(header?.[0].length ?? 0).split(/(?=^### (?:User|Assistant)\n\n)/m);
   if (!turns.length || actual.length !== turns.length) failures.push("count");
@@ -94,12 +96,16 @@ export function evaluateZip(bytes, reference) {
   } });
   const markdown = new TextDecoder("utf-8", { fatal: true }).decode(files["conversation.md"]);
   const result = evaluateExport(markdown, reference);
-  const paths = reference.turns.flatMap(turn => turn.attachments ?? [])
-    .map(line => line.match(/^  - !\[Image \d+\]\((images\/\d+\.png)\)$/)?.[1]).filter(Boolean);
+  const attachments = reference.turns.flatMap(turn => turn.attachments ?? []);
+  const images = attachments.map(line => line.match(/^  - !\[Image \d+\]\((images\/\d+\.png)\)$/)?.[1]).filter(Boolean);
+  const generated = attachments.map(line => line.match(/^- File: \[.*\]\((files\/[^)]+)\)$/)?.[1])
+    .filter(Boolean).map(decodeURIComponent);
+  const paths = [...images, ...generated];
   if (!paths.length || new Set(paths).size !== paths.length || names.length !== paths.length + 1 ||
-      !paths.every(name => files[name]?.length >= 24 &&
+      !generated.every(name => /^files\/[^/\\]+$/.test(name) && name !== "files/." && name !== "files/.." && files[name]) ||
+      !images.every(name => files[name]?.length >= 24 &&
         Buffer.from(files[name].subarray(0, 8)).toString("hex") === "89504e470d0a1a0a")) {
-    result.failures.push("images");
+    result.failures.push(generated.length ? "files" : "images");
     result.pass = false;
   }
   return result;

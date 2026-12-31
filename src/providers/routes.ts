@@ -6,7 +6,7 @@ export interface ConversationRoute {
   id: string;
 }
 
-// 一覧・共有・専用 AI の URL は注入前に除外する。プロジェクトの個別チャットも会話 URL で判定する。
+// 一覧・専用 AI は除外する。共有画面は ChatGPT の個別の共有 ID だけを許可する。
 const routes: Record<string, [Service, RegExp]> = {
   "https://chatgpt.com": ["ChatGPT", /^\/(?:g\/g-p-[\w-]+\/)?c\/([\w-]+)\/?$/],
   "https://chat.openai.com": ["ChatGPT", /^\/(?:g\/g-p-[\w-]+\/)?c\/([\w-]+)\/?$/],
@@ -20,6 +20,8 @@ export function conversationRoute(raw?: string): ConversationRoute | null {
   const route = routes[url.origin];
   if (!route) return null;
   const [service, path] = route;
-  const id = path.exec(url.pathname)?.[1];
+  const share = url.origin === "https://chatgpt.com" &&
+    /^\/share\/([a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12})\/?$/i.exec(url.pathname);
+  const id = (share || path.exec(url.pathname))?.[1];
   return id ? { service, source: url.origin + url.pathname, id } : null;
 }

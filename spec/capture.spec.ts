@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { CaptureEngine } from "../src/engine";
 import type { Target } from "../src/engine";
+import { generatedFileReference } from "../src/content/attachments";
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -54,6 +55,31 @@ function fakeRoot(scrollHeight: number, clientHeight: number, scrollTop: number,
   root.ownerDocument.scrollingElement = root;
   return root;
 }
+
+it.each([[15, 15], [30, 24]])("添付 %i 件の待ち時間が本文の走査時間を奪わず、添付だけを上限で打ち切る", async (count, attempts) => {
+  let now = 0;
+  vi.stubGlobal("performance", { now: () => now });
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => setTimeout(() => cb(now), 0));
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
+  const read = vi.fn(async () => { now += 5000; return undefined; });
+  const root = fakeRoot(300, 200, 0);
+  const first = { ...fakeRow("a", "assistant", "先頭", 0),
+    attachments: Array.from({ length: count }, (_, i) => generatedFileReference(i + ".txt", { read })) };
+  const middle = fakeRow("b", "user", "続き", 100);
+  const last = fakeRow("c", "assistant", "最後の発言", 200);
+  const engine = new CaptureEngine({
+    target: () => selected,
+    scrollRoot: () => root as unknown as HTMLElement,
+    observe: () => root.scrollTop === 0 ? { turns: [first, middle], atStart: true } : { turns: [middle, last], atEnd: true }
+  });
+  const result = await engine.capture({ ...options, timeoutMs: 60000, includeAttachments: true });
+  expect(result).toMatchObject({ state: "warning", count: 3, reasons: ["missing-file"], restored: true });
+  expect(read).toHaveBeenCalledTimes(attempts);
+  if (result.state === "warning") {
+    engine.prepare(result.id, "accept-partial");
+    expect(JSON.parse(engine.readChunk(result.id, 0).chunk).markdown).toContain("最後の発言");
+  }
+});
 
 it("上方向スクロール中に高さ展開で scrollTop が押し戻されても最上部まで到達する", async () => {
   vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), 0));
