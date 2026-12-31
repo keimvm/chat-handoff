@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { validateDistribution, validateFiles, validateManifest, validatePrivacy } from "../scripts/validate.mjs";
+import { sameDistribution, validateDistribution, validateFiles, validateManifest, validatePrivacy } from "../scripts/validate.mjs";
 
 const manifest = JSON.parse(readFileSync("src/extension/manifest.json", "utf8"));
 
@@ -53,6 +53,39 @@ it.each(["src/content.ts", "dist/content.js"])("実行時のファイルも検�
     for (const dir of ["src", "dist", "scripts", "spec", ".build"]) mkdirSync(join(root, dir));
     writeFileSync(join(root, file), "localStorage.setItem('key', 'value')");
     expect(() => validateFiles(root)).toThrow(/永続保存/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("検証用の配布物を既存の dist と分けてもプライバシー検査が働く", () => {
+  const root = mkdtempSync(join(tmpdir(), "handoff-isolated-"));
+  try {
+    const distribution = join(root, "temporary/dist");
+    for (const dir of ["src", "scripts", "spec", ".build"]) mkdirSync(join(root, dir));
+    mkdirSync(distribution, { recursive: true });
+    writeFileSync(join(distribution, "popup.js"), "navigator.sendBeacon('')");
+    expect(() => validateFiles(root, distribution)).toThrow(/外部送信/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("配布物と読み込み先をサブディレクトリまで照合し、過不足と同じ長さの別画像を検出する", () => {
+  const root = mkdtempSync(join(tmpdir(), "handoff-compare-"));
+  try {
+    const built = join(root, "built");
+    const loaded = join(root, "loaded");
+    for (const dir of [built, loaded]) mkdirSync(join(dir, "icons"), { recursive: true });
+    const icon = "icons/icon-16.png";
+    writeFileSync(join(built, icon), Buffer.from([1, 2]));
+    expect(sameDistribution(built, loaded)).toBe(false);
+    writeFileSync(join(loaded, icon), Buffer.from([2, 1]));
+    expect(sameDistribution(built, loaded)).toBe(false);
+    writeFileSync(join(loaded, icon), Buffer.from([1, 2]));
+    expect(sameDistribution(built, loaded)).toBe(true);
+    writeFileSync(join(loaded, "old.js"), "");
+    expect(sameDistribution(built, loaded)).toBe(false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

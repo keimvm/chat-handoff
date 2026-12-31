@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { hash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -106,6 +107,30 @@ it("画像がない ZIP でも生成ファイルの参照先と過不足を照�
   expect(evaluate({ [name]: file }).pass).toBe(true);
   for (const files of [{}, { "files/other": file }, { [name]: file, extra: file }]) {
     expect(evaluate(files)).toMatchObject({ pass: false, failures: ["files"] });
+  }
+});
+
+it("同名ファイルの連番と日本語の ZIP 内パスを原本に対応させ、空ファイルも検査する", () => {
+  const reference = structuredClone(expected);
+  const attachments = ["- File: [試料.bin](files/%E8%A9%A6%E6%96%99.bin)",
+    "- File: [試料.bin](files/%E8%A9%A6%E6%96%99-2.bin)"];
+  reference.turns[2].attachments = attachments;
+  const markdown = exported + "\nReferenced Attachments:\n" + attachments.join("\n") + "\n";
+  const a = "files/試料.bin", b = "files/試料-2.bin";
+  const bytes = new Uint8Array([0, 255, 128]);
+  const empty = new Uint8Array();
+  const original = { [a]: hash("sha256", bytes), [b]: hash("sha256", empty) };
+  const evaluate = (first, second, attachmentSha256) => evaluateZip(zipSync({
+    "conversation.md": strToU8(markdown), [a]: first, [b]: second
+  }, { level: 0 }), { ...reference, attachmentSha256 });
+  expect(evaluate(bytes, empty)).toMatchObject({ pass: true, attachmentBytes: "unchecked" });
+  expect(evaluate(bytes, empty, original)).toMatchObject({ pass: true, attachmentBytes: "matched" });
+  expect(evaluate(empty, bytes, original)).toMatchObject({
+    pass: false, attachmentBytes: "mismatch", failures: ["attachment-bytes"]
+  });
+  for (const invalid of [null, [], {}, { [a]: original[a] }, { ...original, other: original[a] },
+    { [a]: original[a], other: original[b] }, { ...original, [a]: "private-marker" }]) {
+    expect(() => evaluate(bytes, empty, invalid)).toThrow(/SHA-256/);
   }
 });
 

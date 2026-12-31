@@ -1,3 +1,4 @@
+import { hash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -87,6 +88,14 @@ export function evaluateExport(markdown, { source, status, turns }) {
   return { pass: !failures.length, shared, metrics, failures };
 }
 
+function attachmentPaths(reference) {
+  const attachments = reference.turns.flatMap(turn => turn.attachments ?? []);
+  const images = attachments.map(line => line.match(/^  - !\[Image \d+\]\((images\/\d+\.png)\)$/)?.[1]).filter(Boolean);
+  const generated = attachments.map(line => line.match(/^- File: \[.*\]\((files\/[^)]+)\)$/)?.[1])
+    .filter(Boolean).map(decodeURIComponent);
+  return { images, generated };
+}
+
 // この拡張が保存した ZIP をディスクに展開せず、添付の期待値からファイルの過不足を判定する。
 export function evaluateZip(bytes, reference) {
   const names = [];
@@ -96,27 +105,45 @@ export function evaluateZip(bytes, reference) {
   } });
   const markdown = new TextDecoder("utf-8", { fatal: true }).decode(files["conversation.md"]);
   const result = evaluateExport(markdown, reference);
-  const attachments = reference.turns.flatMap(turn => turn.attachments ?? []);
-  const images = attachments.map(line => line.match(/^  - !\[Image \d+\]\((images\/\d+\.png)\)$/)?.[1]).filter(Boolean);
-  const generated = attachments.map(line => line.match(/^- File: \[.*\]\((files\/[^)]+)\)$/)?.[1])
-    .filter(Boolean).map(decodeURIComponent);
+  const { images, generated } = attachmentPaths(reference);
   const paths = [...images, ...generated];
+  result.attachmentBytes = "unchecked";
   if (!paths.length || new Set(paths).size !== paths.length || names.length !== paths.length + 1 ||
       !generated.every(name => /^files\/[^/\\]+$/.test(name) && name !== "files/." && name !== "files/.." && files[name]) ||
       !images.every(name => files[name]?.length >= 24 &&
         Buffer.from(files[name].subarray(0, 8)).toString("hex") === "89504e470d0a1a0a")) {
     result.failures.push(generated.length ? "files" : "images");
-    result.pass = false;
+  } else if (reference.attachmentSha256 !== undefined) {
+    // 出力 ZIP とは独立に取得した原本を使う。部分的な照合を全件一致にしない。
+    const expected = reference.attachmentSha256;
+    if (!expected || typeof expected !== "object" || Array.isArray(expected) ||
+        Object.keys(expected).length !== paths.length ||
+        !paths.every(path => typeof expected[path] === "string" && /^[a-f0-9]{64}$/.test(expected[path]))) {
+      throw new TypeError("全添付の原本の SHA-256 が必要です");
+    }
+    const match = paths.every(path => hash("sha256", files[path]) === expected[path]);
+    result.attachmentBytes = match ? "matched" : "mismatch";
+    if (!match) result.failures.push("attachment-bytes");
   }
+  result.pass = !result.failures.length;
   return result;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
+    if (process.argv.length !== 4) throw new TypeError("照合対象は 1 件です");
     const [reference, file] = process.argv.slice(2);
     const expected = JSON.parse(readFileSync(reference, "utf8"));
-    const result = file.endsWith(".zip") ? evaluateZip(readFileSync(file), expected) :
+    const zip = file.endsWith(".zip");
+    const result = zip ? evaluateZip(readFileSync(file), expected) :
       evaluateExport(readFileSync(file, "utf8"), expected);
+    if (!zip) {
+      const { images, generated } = attachmentPaths(expected);
+      if (images.length || generated.length || expected.attachmentSha256 !== undefined) {
+        result.failures.push("archive");
+        result.pass = false;
+      }
+    }
     console.log(JSON.stringify(result));
     if (!result.pass) process.exitCode = 1;
   } catch {

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { hash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { unzipSync } from "fflate";
@@ -67,7 +68,10 @@ export async function verifyImages({ page, open, downloads }) {
   assert.equal(await popup.evaluate("document.getElementById('statusLabel').innerText"), "ZIP の保存を開始（画像 2 枚）");
   const archive = await download(".zip");
   const status = await popup.evaluate("document.getElementById('statusDetail').textContent");
-  const result = evaluateZip(archive, { source, status, turns: [
+  const attachmentSha256 = {
+    "images/001.png": hash("sha256", png(red)), "images/002.png": hash("sha256", png(blue))
+  };
+  const result = evaluateZip(archive, { source, status, attachmentSha256, turns: [
     { role: "User", windows: ["質問"], attachments: [
       "- Image: ../写真.png", "  - Alt text: 赤", "  - ![Image 1](images/001.png)"
     ] },
@@ -76,6 +80,7 @@ export async function verifyImages({ page, open, downloads }) {
     ] }
   ] });
   assert.deepEqual(result.failures, []);
+  assert.equal(result.attachmentBytes, "matched");
   const zip = unzipSync(archive);
   assert.deepEqual(Object.keys(zip).sort(), ["conversation.md", "images/001.png", "images/002.png"]);
   assert.ok(png(red).equals(zip["images/001.png"]));

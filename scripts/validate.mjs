@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { withTestExtension } from "./build.mjs";
 
 const sizes = [16, 32, 48, 128];
 const permissions = ["activeTab", "clipboardWrite", "scripting"];
@@ -60,10 +61,11 @@ export function validatePrivacy(file, source) {
   }
 }
 
-export function validateFiles(root) {
+export function validateFiles(root, distribution = join(root, "dist")) {
   for (const dir of ["src", "dist", "scripts", "spec", ".build"]) {
-    for (const file of readdirSync(join(root, dir), { recursive: true })) {
-      const path = join(root, dir, file);
+    const base = dir === "dist" ? distribution : join(root, dir);
+    for (const file of readdirSync(base, { recursive: true })) {
+      const path = join(base, file);
       if (/\.m?js$/.test(file)) execFileSync(process.execPath, ["--check", path], { stdio: "inherit" });
       if ((dir === "src" || dir === "dist") && /\.[cm]?[jt]s$/.test(file)) {
         validatePrivacy(path, readFileSync(path, "utf8"));
@@ -72,9 +74,38 @@ export function validateFiles(root) {
   }
 }
 
+// 同じバージョンで作られた別ビルドもある。比較先のコードは実行しない。
+export function sameDistribution(built, loaded) {
+  const expected = readdirSync(built, { withFileTypes: true });
+  const actual = new Map(readdirSync(loaded, { withFileTypes: true }).map(entry => [entry.name, entry]));
+  return expected.length === actual.size && expected.every(entry => {
+    const other = actual.get(entry.name);
+    if (!other) return false;
+    const a = join(built, entry.name);
+    const b = join(loaded, entry.name);
+    if (entry.isDirectory()) return other.isDirectory() && sameDistribution(a, b);
+    return entry.isFile() && other.isFile() && readFileSync(a).equals(readFileSync(b));
+  });
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = resolve(import.meta.dirname, "..");
-  validateDistribution(join(root, "dist"));
-  validateFiles(root);
-  console.log("配布物・構文・プライバシー検査に合格しました。");
+  const args = process.argv.slice(2);
+  if (args.length && (args.length !== 2 || args[0] !== "--compare" || !args[1])) {
+    console.error("使い方は pnpm validate [--compare 読み込み先] です。");
+    process.exitCode = 2;
+  } else {
+    await withTestExtension(dir => {
+      validateDistribution(dir);
+      validateFiles(root, dir);
+      console.log("配布物・構文・プライバシー検査に合格しました。");
+      if (!args.length) return;
+      if (!sameDistribution(dir, args[1])) {
+        console.error("配布物と指定先のファイルが不一致です。");
+        process.exitCode = 1;
+      } else {
+        console.log("配布物と指定先の全ファイルが一致しました。ブラウザの再読み込みは未確認です。");
+      }
+    });
+  }
 }
