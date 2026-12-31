@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { hash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { unzipSync } from "fflate";
@@ -193,11 +194,13 @@ export async function verifyGeneratedFiles({ page, open, downloads }) {
   await popup.state("success");
   const result = await download();
   const status = await popup.evaluate("document.getElementById('statusDetail').textContent");
-  const evaluation = evaluateZip(result.bytes, { source: shared, status, turns: [
+  const attachmentSha256 = { "files/report.bin": hash("sha256", remote) };
+  const evaluation = evaluateZip(result.bytes, { source: shared, status, attachmentSha256, turns: [
     { role: "User", windows: ["質問"] },
     { role: "Assistant", windows: ["回答"], attachments: ["- File: [report.bin](files/report.bin)"] }
   ] });
   assert.deepEqual(evaluation.failures, []);
+  assert.equal(evaluation.attachmentBytes, "matched");
   assert.ok(remote.equals(result.zip["files/report.bin"]));
   assert.deepEqual(requests, [[delivery + "?sig=private-marker", "GET", undefined, undefined, null]]);
   assert.deepEqual(await page.evaluate(() => prevented), [true]);

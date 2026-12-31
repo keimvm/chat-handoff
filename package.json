@@ -11,9 +11,10 @@
     "build": "node scripts/build.mjs",
     "build:engine": "vite build",
     "test:popup": "node scripts/verify-popup.mjs",
-    "eval:chatgpt": "pnpm build && vitest run spec/eval-export.spec.mjs && pnpm test:popup",
+    "eval:chatgpt": "vitest run spec/eval-export.spec.mjs && pnpm test:popup",
+    "eval:agent": "node --test evals/agent.test.mjs",
     "eval:export": "node scripts/eval-export.mjs",
-    "validate": "pnpm typecheck && pnpm build && pnpm build:engine && pnpm test && node scripts/validate.mjs",
+    "validate": "pnpm typecheck && pnpm build:engine && pnpm test && node scripts/validate.mjs",
     "test:live": "node scripts/verify-live.mjs"
   },
   "devDependencies": {

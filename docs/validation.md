@@ -8,9 +8,13 @@ pnpm validate
 
 型検査、拡張機能と共通エンジンのビルド、Vitest、マニフェストと JavaScript 構文の検査をまとめて実行する。外部送信・永続保存 API の静的検査は TypeScript ソースと配布物を対象にする。
 
+**検証では既存の `dist/` を読み込まず、上書きもしない。** 拡張は毎回一時ディレクトリにビルドし、試験後に削除する。共通エンジンは引き続き `.build/` に出力する。検証手順自体の回帰は [`pnpm eval:agent`](agents/evals.md) で再現できる。
+
 ## 導入とブラウザ検証
 
-`pnpm build` で作成する **`dist/` が拡張機能の読み込み先**。Chrome の拡張機能管理画面でデベロッパーモードを有効にし、「パッケージ化されていない拡張機能を読み込む」で選択する。読み込み後もこのディレクトリを残す。更新時は拡張と対象タブを再読み込みする。
+導入用の **`dist/` を作り直す操作は `pnpm build`**。Chrome の拡張機能管理画面でデベロッパーモードを有効にし、「パッケージ化されていない拡張機能を読み込む」で選択する。読み込み後もこのディレクトリを残す。更新時は拡張と対象タブを再読み込みする。
+
+既存の導入先を調べるときは、先にブラウザで対象の拡張 ID と読み込み先を確かめる。`pnpm validate --compare "/path/to/loaded/dist"` は今回の検証用ビルドと指定先のファイル構成・全バイトを照合する。同じバージョンでも差があれば終了コード 1 になる。指定先への書き込み、拡張の再読み込みや動作確認は行わない。
 
 ブラウザでの自動検証には次のコマンドを使う。最初の行は初回のみ。既存の Chrome for Testing を使う場合は環境変数 `CHROME` に実行ファイルの絶対パスを指定できる。
 
@@ -19,6 +23,8 @@ pnpm exec playwright-core install chromium --no-shell
 pnpm validate
 pnpm test:popup
 ```
+
+原因を絞る間は `pnpm test:popup history` のように試験を一つ指定できる。`popup`（操作・警告）、`providers`（3 サービスの判定と抽出）、`history`（長い会話）、`images`（画像）、`files`（生成ファイル）に対応する。引数なしで全体を実行する。
 
 [ポップアップの検証](../scripts/verify-popup.mjs) は一時プロファイルに配布物を読み込み、拡張ボタンから起動する。対象ページへの通信は模擬 HTML に置き換え、クリップボードはポップアップと Service Worker の両方でテスト用に置き換える。保存は一時ディレクトリにダウンロードしたファイルを照合する。実際の会話、ログイン、OS のクリップボードは使わない。
 
@@ -45,7 +51,7 @@ macOS の Google Chrome 159 でログイン済みの通常チャットを各 1 �
 
 ### ChatGPT の全量取得 Evals
 
-Chrome for Testing の準備後、`pnpm eval:chatgpt` で配布物をビルドし、[評価関数のテスト](../spec/eval-export.spec.mjs) と [ポップアップ試験](../scripts/verify-popup.mjs) を実行する。ログインや実データは不要。共通のポップアップ試験には Gemini と Claude の回帰確認も含む。
+Chrome for Testing の準備後、`pnpm eval:chatgpt` で[評価関数のテスト](../spec/eval-export.spec.mjs) と一時ビルドでの[ポップアップ試験](../scripts/verify-popup.mjs)を実行する。ログインや実データは不要。共通のポップアップ試験には Gemini と Claude の回帰確認も含む。
 
 - [長い回答の模擬画面](../scripts/verify-providers.mjs) では、質問と回答が各 1 件でも、10 章・6 表・通常リンク・添付を含むコピーと保存の全文を照合する。保存結果には実画面と同じ評価関数も適用する。
 - 同文の再送、停止したターンの複数回答、履歴の遅延追加、出典アイコンの遅延表示、図の原文、分岐変更、警告中の出力抑止、閲覧位置の復元も検査する。
@@ -75,9 +81,11 @@ Chrome for Testing の準備後、`pnpm eval:chatgpt` で配布物をビルド�
 4. 検証する版で「会話を ZIP で保存」を選ぶ。ポップアップの保存形式の下にある詳細文を `status` に記録し、表示位置とダウンロード完了を確認する。警告中は部分保存を選ばない。[評価関数](../scripts/eval-export.mjs) をメモリ内で呼ぶか、リポジトリ外に用意した照合用 JSON とダウンロードしたファイルを使って次の該当する方を実行する。実データや URL をテスト資材に含めない。
 
 ```sh
-pnpm eval:export /path/to/reference.json /path/to/chatgpt-conversation.md
-pnpm eval:export /path/to/reference.json /path/to/chatgpt-conversation.zip
+pnpm --silent eval:export /path/to/reference.json /path/to/chatgpt-conversation.md
+pnpm --silent eval:export /path/to/reference.json /path/to/chatgpt-conversation.zip
 ```
+
+`--silent` で pnpm によるコマンドの再表示を止め、会話名を含むファイルパスが実行ログに出るのを防ぐ。評価結果と入力エラーは表示される。
 
 照合用 JSON の例。表はヘッダーを含む行数と列数の組を指定する。添付は発言ごとに保存される表示情報の行を指定する。省略した表・リンク・添付の期待件数は 0 件。ZIP の画像なら `"attachments": ["- Image: image", "  - ![Image 1](images/001.png)"]`、生成ファイルなら `"attachments": ["- File: [sample.patch](files/sample.patch)"]` のように相対リンクも含める。
 
@@ -99,7 +107,21 @@ pnpm eval:export /path/to/reference.json /path/to/chatgpt-conversation.zip
 }
 ```
 
-終了コードは合格が 0、不一致が 1、入力エラーが 2。出力は発言ごとの件数と失敗項目に限る。`2:heading` は 2 件目の見出しが独立していない場合、`2:table-boundary` は表の行や列の区切りが崩れた場合に出る。範囲を一意に接続できない場合も合格にしない。ZIP の場合は拡張が書き出したファイルを再圧縮せずに渡す。添付の過不足や PNG の先頭バイトの不一致は、生成ファイルを含む場合に `files`、画像だけなら `images` とする。生成ファイルの内容は別途、個別に取得した原本とバイト単位で照合する。実画面の図の内容や文字の読みやすさは展開して目視で確認する。
+終了コードは合格が 0、不一致が 1、入力エラーが 2。出力には本文・URL・添付名を含めない。`2:heading` は 2 件目の見出しが独立していない場合、`2:table-boundary` は表の行や列の区切りが崩れた場合に出る。範囲を一意に接続できない場合も合格にしない。
+
+添付に相対リンクがある場合は、拡張が書き出した ZIP を再圧縮せずに渡す。Markdown だけを渡すと `archive` で不合格になる。添付の過不足や PNG の先頭バイトの不一致は、生成ファイルを含む場合に `files`、画像だけなら `images` とする。
+
+**添付の中身を照合する**には、ZIP とは独立に用意した原本から SHA-256 を求め、照合用 JSON の最上位に次のように追加する。例は空の `sample.patch` だけを同梱する場合。キーは URL エンコード前の ZIP 内の名前で、同名ファイルの連番も含める。
+
+```json
+{
+  "attachmentSha256": {
+    "files/sample.patch": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}
+```
+
+指定する場合は、全添付の値を小文字の 16 進数 64 桁で揃える。過不足や形式違いは入力エラー。結果の `attachmentBytes` は全件一致なら `matched`、不一致なら `mismatch`（失敗項目 `attachment-bytes`）、未照合なら `unchecked`。原本がないときの合格は本文・構造の確認まで。画像は画面の表示から PNG に変換されるため、変換前のファイルとバイト列が異なることがある。実画面の図の対応や読みやすさは展開して目視で確認する。
 
 本文の判定では空白を除き、引用・箇条書き・表・通常リンクの Markdown 記法を取り除いて文字列を照合する。見出しは独立した段落として順に検査する。
 

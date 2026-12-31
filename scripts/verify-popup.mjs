@@ -1,8 +1,8 @@
 // Chrome for Testing の一時プロファイルに配布物を読み込む。通信とクリップボードは模擬する。
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { mkdir, readFile, readdir } from "node:fs/promises";
+import { join } from "node:path";
+import { withTestExtension } from "./build.mjs";
 import { openPopup, until } from "./popup-test.mjs";
 import { chromium } from "playwright-core";
 import { verifyProviders } from "./verify-providers.mjs";
@@ -10,59 +10,80 @@ import { verifyChatGPTHistory } from "./verify-chatgpt-history.mjs";
 import { verifyImages } from "./verify-images.mjs";
 import { verifyGeneratedFiles } from "./verify-generated-files.mjs";
 
-const extension = resolve("dist");
-const context = await chromium.launchPersistentContext("", {
-  executablePath: process.env.CHROME || chromium.executablePath(), headless: true,
-  args: ["--enable-unsafe-extension-debugging", "--disable-extensions-except=" + extension, "--load-extension=" + extension]
-});
-const downloads = await mkdtemp(join(tmpdir(), "handoff-download-"));
-try {
-  const page = context.pages()[0];
-  const browser = await context.browser().newBrowserCDPSession();
-  await browser.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker", { timeout: 5000 });
-  const id = new URL(worker.url()).host;
-  await worker.evaluate(() => {
-    self.copies = [];
-    Object.defineProperty(navigator, "clipboard", { value: { writeText: async text => {
-      if (self.deny) throw new Error("private-marker");
-      self.copies.push(text);
-    } } });
+const suites = {
+  popup: verifyPopup, providers: verifyProviders, history: verifyChatGPTHistory,
+  images: verifyImages, files: verifyGeneratedFiles
+};
+const args = process.argv.slice(2);
+if (args.length > 1 || (args.length && !Object.hasOwn(suites, args[0]))) {
+  console.error("使い方は pnpm test:popup [" + Object.keys(suites).join("|") + "] です。");
+  process.exit(2);
+}
+
+await withTestExtension(async (extension, temp) => {
+  const downloads = join(temp, "downloads");
+  await mkdir(downloads);
+  const context = await chromium.launchPersistentContext("", {
+    executablePath: process.env.CHROME || chromium.executablePath(), headless: true,
+    args: ["--enable-unsafe-extension-debugging", "--disable-extensions-except=" + extension, "--load-extension=" + extension]
   });
-  const source = "https://chatgpt.com/g/g-p-example/c/synthetic";
-  await context.route("**/*", route => route.fulfill({ contentType: "text/html; charset=utf-8", body: `
-    <title>経過/報告: 要点?</title>
-    <main data-branch-id="original" style="height:300px; overflow:auto">
-      <article data-testid="conversation-turn-1" data-message-author-role="user" data-message-id="one"
-        aria-posinset="1" aria-setsize="2">質問</article>
-      <article data-testid="conversation-turn-2" data-message-author-role="assistant" data-message-id="two"
-        aria-posinset="2" aria-setsize="2">回答</article>
-    </main><aside>private-marker</aside>
-  ` }));
-  await page.goto(source + "?key=private-marker");
-  const [tab] = (await browser.send("Target.getTargets", { filter: [{ type: "tab" }] })).targetInfos;
-  const open = () => openPopup(browser, id, tab.targetId);
+  try {
+    const page = context.pages()[0];
+    const browser = await context.browser().newBrowserCDPSession();
+    await browser.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
+    const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker", { timeout: 5000 });
+    const id = new URL(worker.url()).host;
+    await worker.evaluate(() => {
+      self.copies = [];
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: async text => {
+        if (self.deny) throw new Error("private-marker");
+        self.copies.push(text);
+      } } });
+    });
+    const source = "https://chatgpt.com/g/g-p-example/c/synthetic";
+    await context.route("**/*", route => route.fulfill({ contentType: "text/html; charset=utf-8", body: `
+      <title>経過/報告: 要点?</title>
+      <main data-branch-id="original" style="height:300px; overflow:auto">
+        <article data-testid="conversation-turn-1" data-message-author-role="user" data-message-id="one"
+          aria-posinset="1" aria-setsize="2">質問</article>
+        <article data-testid="conversation-turn-2" data-message-author-role="assistant" data-message-id="two"
+          aria-posinset="2" aria-setsize="2">回答</article>
+      </main><aside>private-marker</aside>
+    ` }));
+    await page.goto(source + "?key=private-marker");
+    const [tab] = (await browser.send("Target.getTargets", { filter: [{ type: "tab" }] })).targetInfos;
+    const open = () => openPopup(browser, id, tab.targetId);
+    const expected = "## Conversation\n\n### User\n\n質問\n\n### Assistant\n\n回答\n";
+    const fileNames = async () => (await readdir(downloads)).filter(file => /\.(md|zip)$/.test(file));
+    const checkedFiles = new Set();
+    async function checkDownload(number, title, service = "ChatGPT", url = source, body = expected) {
+      const files = await until(async () => {
+        const names = await fileNames();
+        return names.length === number && names;
+      }, "保存ファイルがない");
+      const file = files.find(name => !checkedFiles.has(name));
+      assert.equal(file?.replace(/_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d\.md$/, ""), title);
+      checkedFiles.add(file);
+      const text = await readFile(join(downloads, file), "utf8");
+      assert.ok(text.startsWith("# " + service + " Conversation Export\n\n- Source: " + url + "\n- Exported at: "));
+      assert.ok(text.endsWith("\n\n" + body));
+      assert.ok(!text.includes("private-marker"));
+      return text;
+    }
+
+    const selected = args.length ? [suites[args[0]]] : Object.values(suites);
+    for (const verify of selected) {
+      await verify({ page, open, worker, downloads, checkDownload, fileNames, expected });
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+async function verifyPopup({ page, open, worker, checkDownload, fileNames, expected }) {
   const changeTotal = count => page.evaluate(n => {
     for (const row of document.querySelectorAll("article")) row.setAttribute("aria-setsize", n);
   }, count);
-  const expected = "## Conversation\n\n### User\n\n質問\n\n### Assistant\n\n回答\n";
-  const fileNames = async () => (await readdir(downloads)).filter(file => /\.(md|zip)$/.test(file));
-  const checkedFiles = new Set();
-  async function checkDownload(number, title, service = "ChatGPT", url = source, body = expected) {
-    const files = await until(async () => {
-      const names = await fileNames();
-      return names.length === number && names;
-    }, "保存ファイルがない");
-    const file = files.find(name => !checkedFiles.has(name));
-    assert.equal(file?.replace(/_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d\.md$/, ""), title);
-    checkedFiles.add(file);
-    const text = await readFile(join(downloads, file), "utf8");
-    assert.ok(text.startsWith("# " + service + " Conversation Export\n\n- Source: " + url + "\n- Exported at: "));
-    assert.ok(text.endsWith("\n\n" + body));
-    assert.ok(!text.includes("private-marker"));
-    return text;
-  }
-
   let popup = await open();
   await popup.state("ready");
   assert.deepEqual(await popup.evaluate(`[...document.querySelectorAll("button:enabled")]
@@ -229,12 +250,4 @@ try {
   assert.match(await popup.text(), /会話を特定できません/);
   await popup.close();
   console.log("OK 生成中と対象外の画面では出力不可");
-
-  await verifyProviders({ page, open, checkDownload, fileNames });
-  await verifyChatGPTHistory({ page, open, checkDownload, fileNames });
-  await verifyImages({ page, open, downloads });
-  await verifyGeneratedFiles({ page, open, downloads });
-} finally {
-  await context.close();
-  await rm(downloads, { recursive: true, force: true });
 }
