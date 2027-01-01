@@ -1,7 +1,7 @@
 // 未ログインの実サイトで対象外判定を確認する。会話を開いたり、コピーや保存を実行したりしない。
 import { chromium } from "playwright-core";
 import { withTestExtension } from "./build.mjs";
-import { openPopup } from "./popup-test.mjs";
+import { mockClipboard, openPopup } from "./popup-test.mjs";
 
 const sites = [
   ["ChatGPT", "https://chatgpt.com/"],
@@ -9,6 +9,7 @@ const sites = [
   ["Claude", "https://claude.ai/"]
 ];
 await withTestExtension(async extension => {
+  await mockClipboard(extension);
   const context = await chromium.launchPersistentContext("", {
     headless: false, executablePath: process.env.CHROME || chromium.executablePath(),
     args: ["--enable-unsafe-extension-debugging", "--disable-extensions-except=" + extension, "--load-extension=" + extension]

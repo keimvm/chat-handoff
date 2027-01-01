@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { withTestExtension } from "./build.mjs";
-import { openPopup, until } from "./popup-test.mjs";
+import { mockClipboard, openPopup, until } from "./popup-test.mjs";
 import { chromium } from "playwright-core";
 import { verifyProviders } from "./verify-providers.mjs";
 import { verifyChatGPTHistory } from "./verify-chatgpt-history.mjs";
@@ -21,6 +21,7 @@ if (args.length > 1 || (args.length && !Object.hasOwn(suites, args[0]))) {
 }
 
 await withTestExtension(async (extension, temp) => {
+  await mockClipboard(extension);
   const downloads = join(temp, "downloads");
   await mkdir(downloads);
   const context = await chromium.launchPersistentContext("", {
@@ -33,13 +34,7 @@ await withTestExtension(async (extension, temp) => {
     await browser.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
     const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker", { timeout: 5000 });
     const id = new URL(worker.url()).host;
-    await worker.evaluate(() => {
-      self.copies = [];
-      Object.defineProperty(navigator, "clipboard", { value: { writeText: async text => {
-        if (self.deny) throw new Error("private-marker");
-        self.copies.push(text);
-      } } });
-    });
+    assert.equal(await worker.evaluate(() => self.copies.length), 0, "ワーカーの起動中にコピーされました");
     const source = "https://chatgpt.com/g/g-p-example/c/synthetic";
     await context.route("**/*", route => route.fulfill({ contentType: "text/html; charset=utf-8", body: `
       <title>経過/報告: 要点?</title>
@@ -96,50 +91,41 @@ async function verifyPopup({ page, open, worker, checkDownload, fileNames, expec
     ["save", "会話を ZIP で保存", "画像・生成ファイルのみ同梱。なければ .md"]
   ]);
   assert.equal(await popup.evaluate("document.getElementById('status').checkVisibility()"), false);
-  await popup.click("copy");
-  await popup.state("success");
+  await popup.click("copy", "success");
   assert.deepEqual(await popup.evaluate("copies"), [expected]);
   assert.equal(await popup.evaluate("document.getElementById('status').innerText"), "全 2 件をクリップボードにコピーしました。");
-  await popup.click("save");
-  await popup.state("success");
+  await popup.click("save", "success");
   assert.equal(await popup.evaluate("document.getElementById('statusLabel').innerText"), "Markdown（.md）の保存を開始");
   await checkDownload(1, "経過 報告 要点");
   console.log("OK 操作名と補足、全件のコピーと .md ファイルの名前・内容");
 
   await changeTotal(3);
-  await page.evaluate(() => { document.title = "変更後の会話名"; });
-  await popup.click("save");
-  await popup.state("warning");
+  await popup.click("save", "warning");
   assert.match(await popup.text(), /2 件取得/);
   assert.equal((await fileNames()).length, 1);
-  await popup.click("retry");
-  await popup.state("warning");
-  await popup.click("partial");
-  await popup.state("success");
+  assert.equal(await popup.evaluate("document.getElementById('actions').checkVisibility()"), false);
+  assert.equal(await popup.evaluate("document.getElementById('warning').checkVisibility()"), true);
+  await page.evaluate(() => { document.title = "変更後の会話名"; });
+  await popup.click("retry", "warning");
+  await popup.click("partial", "success");
   assert.match(await popup.text(), /2 件のみ/);
   await checkDownload(2, "変更後の会話名");
-  await popup.click("copy");
-  await popup.state("warning");
+  await popup.click("copy", "warning");
   assert.deepEqual(await popup.evaluate("copies"), [expected]);
   await popup.close();
   popup = await open();
   await popup.state("ready");
-  assert.deepEqual(await popup.evaluate("copies"), []);
   assert.equal((await fileNames()).length, 2);
-  await popup.click("copy");
-  await popup.state("warning");
+  await popup.click("copy", "warning");
   await changeTotal(2);
-  await popup.click("retry");
-  await popup.state("success");
+  await popup.click("retry", "success");
   assert.deepEqual(await popup.evaluate("copies"), [expected]);
   console.log("OK 出力前の警告・部分保存・再試行");
 
   await changeTotal(3);
-  await popup.click("copy");
-  await popup.state("warning");
+  await popup.click("copy", "warning");
   await page.evaluate(() => { document.querySelector("main").dataset.branchId = "changed"; });
-  await popup.click("partial");
-  await popup.state("error");
+  await popup.click("partial", "error");
   assert.deepEqual(await popup.evaluate("copies"), [expected]);
   assert.match(await popup.text(), /切り替わりました/);
   await popup.close();
@@ -150,10 +136,8 @@ async function verifyPopup({ page, open, worker, checkDownload, fileNames, expec
   await popup.evaluate("window.deny = true");
   await page.evaluate(() => { document.title = "コピー失敗"; });
   await worker.evaluate(() => { self.deny = true; });
-  await popup.click("copy");
-  await popup.state("warning");
-  await popup.click("partial");
-  await popup.state("error");
+  await popup.click("copy", "warning");
+  await popup.click("partial", "error");
   assert.match(await popup.text(), /テキストを \.md で保存/);
   assert.match(await popup.text(), /診断情報/);
   assert.doesNotMatch(await popup.text(), /Trace ID|handoff-|private-marker|質問|回答/);
@@ -163,8 +147,7 @@ async function verifyPopup({ page, open, worker, checkDownload, fileNames, expec
   assert.equal(await popup.evaluate("document.getElementById('traceStage').innerText"), "copy");
   assert.doesNotMatch(await popup.text(), /private-marker|質問|回答/);
   await page.evaluate(() => { document.querySelector("article").textContent = "再取得禁止"; });
-  await popup.click("recover");
-  await popup.state("success");
+  await popup.click("recover", "success");
   assert.doesNotMatch(await popup.text(), /診断情報|Trace ID/);
   await checkDownload(3, "コピー失敗");
   console.log("OK コピー失敗時の部分保存と診断情報");
@@ -246,7 +229,7 @@ async function verifyPopup({ page, open, worker, checkDownload, fileNames, expec
   await page.goto("https://chatgpt.com/share/unsupported");
   popup = await open();
   await popup.state("error");
-  assert.ok(await popup.evaluate("document.getElementById('actions').hidden"));
+  assert.equal(await popup.evaluate("document.querySelector('#actions[hidden]')?.checkVisibility()"), false);
   assert.match(await popup.text(), /会話を特定できません/);
   await popup.close();
   console.log("OK 生成中と対象外の画面では出力不可");

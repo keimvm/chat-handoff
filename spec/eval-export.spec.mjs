@@ -59,6 +59,17 @@ it("元画面と公開版で表示の切れ目が違っても、同じ質問と�
   expect(result.metrics.map(m => m.references)).toEqual([0, 1, 0]);
 });
 
+it.each([
+  ["https://chat.openai.com/c/example", true],
+  ["https://chat.openai.com/g/g-p-example/c/example", true],
+  ["https://chat.openai.com/share/12345678-1234-1234-1234-123456789abc", false],
+  ["https://chat.openai.com/c/example?token=private-marker", false],
+  ["https://chat.openai.com.invalid/c/example", false]
+])("出典が参照と一致していても対応する会話 URL だけを認める %s", (url, pass) => {
+  const result = evaluateExport(exported.replace(source, url), { ...expected, source: url });
+  expect(result).toMatchObject({ pass, failures: pass ? [] : ["header"] });
+});
+
 it("本文が完全一致しても、見出しが表に連結していれば構造の不合格を返す", () => {
   const merged = exported.replace("調査結果\n\n|", "調査結果|");
   expect(evaluateExport(merged, expected).failures).toEqual(["3:table-boundary", "3:heading"]);
@@ -232,7 +243,7 @@ const full = exported.slice(0, exported.indexOf("## Conversation")).replace(sour
 
 it("停止した5問目の直後に6問目が続き、最初の4回答に7種類の図がある長い会話を照合する", () => {
   const result = evaluateExport(full, history.reference);
-  expect(result.failures).toEqual([]);
+  expect(result).toMatchObject({ pass: true, failures: [] });
   expect(history.body.length).toBeGreaterThan(16384);
   expect(history.reference.turns.map(t => t.role[0]).join("")).toBe("UAUAUAUAUUAUAUAUA");
   const codes = history.reference.turns.flatMap(t => t.mermaid ?? []);
@@ -240,11 +251,10 @@ it("停止した5問目の直後に6問目が続き、最初の4回答に7種類
   expect(codes.map(code => code.split("\n").length)).toEqual([8, 8, 8, 9, 19, 20, 11]);
 });
 
-it("末尾9件だけで完了した初回を、次の取得が成功しても合格にしない", () => {
+it("末尾9件だけで完了した初回の件数と完了表示を不合格にする", () => {
   const tail = full.slice(0, full.indexOf("### User")) + full.slice(full.indexOf("### User\n\n質問 5"));
   const result = evaluateExport(tail, { ...history.reference, status: "全 9 件に出典 URL と日時を加えました。" });
   expect(result.failures).toEqual(expect.arrayContaining(["status", "count"]));
-  expect(evaluateExport(full, history.reference).pass).toBe(true);
 });
 
 it("同じ17件でも、出典13個の画像添付化と添付名の抜けを発言単位で検出する", () => {

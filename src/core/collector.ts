@@ -102,7 +102,7 @@ export class TurnCollector {
     const ordered = orderEntries(this.entries);
     const start = this.start || !!reached?.start;
     const end = this.end || !!reached?.end;
-    // 順序が一通りに決まるのは、隣り合う発言がすべて同じ画面で並んで観測された場合に限る。
+    // 通し番号がない場合、順序が一通りに決まるのは隣り合う発言がすべて同じ画面で並んで観測されたときに限る。
     // 先頭・末尾にも到達していれば、総数や通し番号がなくても途中の連続性を確認できたとみなす。
     const linked = !!ordered && !this.unidentified && start && end;
 

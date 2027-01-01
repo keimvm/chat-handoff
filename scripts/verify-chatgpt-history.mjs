@@ -168,8 +168,7 @@ export async function verifyChatGPTHistory({ page, open, fileNames, checkDownloa
     for (const action of ["copy", "save"]) {
       const count = (await fileNames()).length;
       await page.evaluate(() => window.resetLog());
-      await popup.click(action);
-      await popup.state("success", 12000);
+      await popup.click(action, "success", 12000);
       assert.equal(await popup.evaluate("document.getElementById('restore').hidden"), true);
       assert.deepEqual(await position(), before);
       const log = await page.evaluate(() => window.captureLog);
@@ -202,8 +201,7 @@ export async function verifyChatGPTHistory({ page, open, fileNames, checkDownloa
   const before = await position();
   const count = (await fileNames()).length;
   const stalled = await open();
-  await stalled.click("save");
-  await stalled.state("warning", 10000);
+  await stalled.click("save", "warning", 10000);
   assert.match(await stalled.text(), /9 件取得/);
   assert.match(await stalled.text(), /読み込みが止まりました/);
   assert.equal((await fileNames()).length, count);

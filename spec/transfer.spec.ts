@@ -35,8 +35,11 @@ it.each([{ id: 2 }, { offset: 1 }, { nextOffset: 3 }, { chunk: "" }, { chunk: "�
   }
 );
 
-it("最後の照合が別処理なら本文を渡さない", async () => {
-  await expect(receiveBody(1, header, {
-    readChunk: () => complete, verify: () => ({ id: 2, partial: false })
-  })).rejects.toThrow("invalid-transfer");
+it.each([
+  ["処理 ID が別", { id: 2, partial: false }],
+  ["部分出力の指定が文字列", { id: 1, partial: "false" }],
+  ["応答が配列", Object.assign([], { id: 1, partial: false })]
+])("最後の照合で%sなら本文を渡さない", async (_, reply) => {
+  await expect(receiveBody(1, header, { readChunk: () => complete, verify: () => reply }))
+    .rejects.toThrow("invalid-transfer");
 });

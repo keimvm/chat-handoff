@@ -92,9 +92,7 @@ export function conversationPage(route: ConversationRoute, provider: Provider): 
   if (!rows().length) throw new CaptureError("empty");
 
   let scroll: HTMLElement;
-  type CachedTurn = { value: (ObservedTurn & { ordinal?: Element }) | null };
-  let readCache: WeakMap<HTMLElement, CachedTurn> | undefined;
-  let seenRows: WeakSet<HTMLElement> | undefined;
+  let readCache: WeakMap<HTMLElement, ReturnType<Provider["read"]> | undefined> | undefined;
   let cacheObserver: MutationObserver | undefined;
 
   function invalidate(records: MutationRecord[]) {
@@ -103,15 +101,15 @@ export function conversationPage(route: ConversationRoute, provider: Provider): 
       let node: Node | null = record.target;
       let hit = false;
       while (node && node !== root) {
-        if (node instanceof HTMLElement && seenRows?.has(node)) {
-          readCache.delete(node);
+        if (node instanceof HTMLElement && readCache.has(node)) {
+          // 同じ行の変更が続いても、行の外の変更と誤認しないようにキーは残す。
+          readCache.set(node, undefined);
           hit = true;
         }
         node = node.parentNode;
       }
       if (!hit && record.type === "attributes") {
         readCache = new WeakMap();
-        seenRows = new WeakSet();
         return;
       }
     }
@@ -124,7 +122,6 @@ export function conversationPage(route: ConversationRoute, provider: Provider): 
     beginScan() {
       cacheObserver?.disconnect();
       readCache = new WeakMap();
-      seenRows = new WeakSet();
       const observer = new MutationObserver(invalidate);
       observer.observe(root, { childList: true, subtree: true, attributes: true, characterData: true });
       cacheObserver = observer;
@@ -132,7 +129,6 @@ export function conversationPage(route: ConversationRoute, provider: Provider): 
         if (cacheObserver === observer) cacheObserver = undefined;
         observer.disconnect();
         readCache = undefined;
-        seenRows = undefined;
       };
     },
     scrollRoot() {
@@ -147,15 +143,11 @@ export function conversationPage(route: ConversationRoute, provider: Provider): 
       const turns: (ObservedTurn & { element: Element })[] = [];
       const sizes = new Set<number>();
       for (const element of rows()) {
-        let cached = readCache?.get(element);
-        if (!cached) {
-          cached = { value: provider.read(element, blocks) };
-          if (readCache) {
-            readCache.set(element, cached);
-            seenRows?.add(element);
-          }
+        let turn = readCache?.get(element);
+        if (turn === undefined) {
+          turn = provider.read(element, blocks);
+          readCache?.set(element, turn);
         }
-        const turn = cached.value;
         if (!turn) continue;
         // 連番は発言単位の属性だけを使う。再利用される行番号や質問・回答ペアの番号は数えない。
         const { ordinal = element, ...content } = turn;

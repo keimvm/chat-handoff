@@ -79,7 +79,7 @@ test("版番号が同じ別の読み込み先では、旧コードを検出し�
   assert.match(result.output, /配布物.*不一致/);
   assert.ok(previous.equals(readFileSync(file)), "比較対象を書き換えた");
   writeFileSync(file, current);
-  assert.match(success("validate", "--compare", loaded), /配布物.*一致/);
+  assert.match(success("validate", "--compare", loaded), /配布物と指定先の全ファイルが一致しました/);
 });
 
 function evaluate(reference, bytes, extension, code) {

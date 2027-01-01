@@ -1,7 +1,7 @@
 import { CaptureError } from "../core/conversation";
 import type { Failure, Warning } from "../core/conversation";
 import { captureReport, connect, tabChannel } from "../protocol/port";
-import { receiveBody } from "../protocol/transfer";
+import { receiveBody, transferResponse } from "../protocol/transfer";
 import { conversationRoute } from "../providers/routes";
 import type { ConversationRoute } from "../providers/routes";
 import { copyBody, downloadPayload, prepareDownload, startDownload } from "./delivery";
@@ -141,13 +141,10 @@ async function capture(action: Action) {
   await transfer(action, report);
 }
 
-async function verify(report: Report) {
+async function verify({ id, state }: Report) {
   stage = "verify";
-  const result = await tab.request({ type: "verify", id: report.id });
-  if (!result || typeof result !== "object" || !("id" in result) || result.id !== report.id ||
-      !("partial" in result) || result.partial !== (report.state === "warning")) {
-    throw new CaptureError("invalid-transfer");
-  }
+  const result = transferResponse(await tab.request({ type: "verify", id }), id);
+  if (result.partial !== (state === "warning")) throw new CaptureError("invalid-transfer");
   return result;
 }
 

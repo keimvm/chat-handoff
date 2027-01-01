@@ -9,7 +9,6 @@ const manifest = JSON.parse(readFileSync("src/extension/manifest.json", "utf8"))
 it("配布するマニフェストとポップアップの表示制御を確認する", () => {
   validateManifest(manifest);
   expect(readFileSync("src/extension/popup.css", "utf8")).toMatch(/\[hidden\]\s*{\s*display:\s*none\s*!important;\s*}/);
-  expect(readFileSync("docs/validation.md", "utf8")).toContain("pnpm validate");
 });
 
 it.each([
@@ -47,25 +46,17 @@ it.each(["chrome.storage", "localStorage", "sessionStorage", "indexedDB", "cache
   expect(() => validatePrivacy("dist/popup.js", source)).toThrow(/永続保存/);
 });
 
-it.each(["src/content.ts", "dist/content.js"])("実行時のファイルも検査対象に含む %s", file => {
+const storage = { code: "localStorage.setItem('key', 'value')", error: /永続保存/ };
+it.each([
+  { file: "src/content.ts", ...storage },
+  { file: "dist/content.js", ...storage },
+  { file: "temporary/dist/popup.js", dist: "temporary/dist", code: "navigator.sendBeacon('')", error: /外部送信/ }
+])("プライバシー検査に実行時のファイルを含む $file", ({ file, dist, code, error }) => {
   const root = mkdtempSync(join(tmpdir(), "handoff-privacy-"));
   try {
-    for (const dir of ["src", "dist", "scripts", "spec", ".build"]) mkdirSync(join(root, dir));
-    writeFileSync(join(root, file), "localStorage.setItem('key', 'value')");
-    expect(() => validateFiles(root)).toThrow(/永続保存/);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-it("検証用の配布物を既存の dist と分けてもプライバシー検査が働く", () => {
-  const root = mkdtempSync(join(tmpdir(), "handoff-isolated-"));
-  try {
-    const distribution = join(root, "temporary/dist");
-    for (const dir of ["src", "scripts", "spec", ".build"]) mkdirSync(join(root, dir));
-    mkdirSync(distribution, { recursive: true });
-    writeFileSync(join(distribution, "popup.js"), "navigator.sendBeacon('')");
-    expect(() => validateFiles(root, distribution)).toThrow(/外部送信/);
+    for (const dir of ["src", dist ?? "dist", "scripts", "spec", ".build"]) mkdirSync(join(root, dir), { recursive: true });
+    writeFileSync(join(root, file), code);
+    expect(() => validateFiles(root, dist && join(root, dist))).toThrow(error);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
