@@ -30,7 +30,7 @@ export function evaluateExport(markdown, { source, status, turns }) {
 
   const failures = [];
   const header = markdown.match(/^# ChatGPT Conversation Export\n\n- Source: (\S+)\n- Exported at: (\S+)\n\n## Conversation\n\n/);
-  const conversation = /^https:\/\/chatgpt\.com\/(?:g\/g-p-[\w-]+\/)?c\/[\w-]+\/?$/;
+  const conversation = /^https:\/\/(?:chatgpt\.com|chat\.openai\.com)\/(?:g\/g-p-[\w-]+\/)?c\/[\w-]+\/?$/;
   const share = /^https:\/\/chatgpt\.com\/share\/[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}\/?$/i;
   if (!header || header[1] !== source || !(conversation.test(source) || share.test(source)) ||
       new Date(header[2]).toJSON() !== header[2]) failures.push("header");

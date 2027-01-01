@@ -113,15 +113,13 @@ export async function verifyGeneratedFiles({ page, open, downloads }) {
       <div data-markdown-text-style="assistant-message"><p>回答</p><img alt="図" src="data:image/png;base64,${png.toString("base64")}"></div>
       ${card("first")}<div hidden>${card("hidden")}</div></div></section>
     <section data-turn="assistant" data-message-id="b"><div class="markdown">続き</div>${card("second")}</section></main>`);
-  await popup.click("copy");
-  await popup.state("success");
+  await popup.click("copy", "success");
   const [copy] = await popup.evaluate("copies");
   assert.deepEqual(await page.evaluate(() => clicks), []);
   assert.equal(copy.split("- File: " + name).length, 3);
   assert.match(copy, /- File: 入力\.pdf/);
   assert.doesNotMatch(copy, /ダウンロード|files\/|images\/|private-marker/);
-  await popup.click("save");
-  await popup.state("success");
+  await popup.click("save", "success");
   assert.equal(await popup.evaluate("document.getElementById('statusLabel').innerText"),
     "ZIP の保存を開始（画像 1 枚・ファイル 2 件）");
   const mixed = await download();
@@ -141,8 +139,7 @@ export async function verifyGeneratedFiles({ page, open, downloads }) {
     source, () => page.evaluate(() => {
       document.querySelector("a[download]").href = URL.createObjectURL(new Blob(["local"]));
     }));
-  await popup.click("save");
-  await popup.state("success");
+  await popup.click("save", "success");
   const preview = await download();
   assert.deepEqual(await page.evaluate(() => [clicks, prevented]), [["download"], [true]]);
   assert.equal(new TextDecoder().decode(preview.zip["files/report.pdf"]), "download");
@@ -187,11 +184,9 @@ export async function verifyGeneratedFiles({ page, open, downloads }) {
   await popup.close();
 
   popup = await fixture(dialogue(card("signed", "report.bin")), shared);
-  await popup.click("copy");
-  await popup.state("success");
+  await popup.click("copy", "success");
   assert.deepEqual(requests, []);
-  await popup.click("save");
-  await popup.state("success");
+  await popup.click("save", "success");
   const result = await download();
   const status = await popup.evaluate("document.getElementById('statusDetail').textContent");
   const attachmentSha256 = { "files/report.bin": hash("sha256", remote) };
@@ -229,8 +224,7 @@ export async function verifyGeneratedFiles({ page, open, downloads }) {
       }, { rows, changeBlob }));
   }
   popup = await virtualList(8, i => i % 2 ? card("item-" + i, "sample.bin") : "");
-  await popup.click("save");
-  await popup.state("success");
+  await popup.click("save", "success");
   const history = await download();
   assert.deepEqual(await page.evaluate(() => [clicks.slice().sort(), document.querySelector("main").scrollTop]),
     [["item-1", "item-3", "item-5", "item-7"], 600]);
@@ -262,8 +256,7 @@ export async function verifyGeneratedFiles({ page, open, downloads }) {
 
   popup = await fixture(dialogue(`<a href="/backend-api/files/private-marker">
     <img alt="図" src="data:image/png;base64,${png.toString("base64")}">chart.png</a>`));
-  await popup.click("save");
-  await popup.state("success");
+  await popup.click("save", "success");
   const imageLink = await download();
   assert.ok(imageLink.zip["images/001.png"]?.length);
   assert.match(imageLink.markdown, /- Image: chart.png[\s\S]*images\/001\.png/);
@@ -272,12 +265,10 @@ export async function verifyGeneratedFiles({ page, open, downloads }) {
 
   // ページ側は処理中のままでも、添付 1 件の時間切れだけで本文の走査を止めない。
   popup = await virtualList(12, i => i === 9 ? card("delay", "slow.txt") : "");
-  await popup.click("save");
-  await popup.state("warning", 22000);
+  await popup.click("save", "warning", 22000);
   assert.match(await popup.text(), /一部の添付を保存できません[\s\S]*発言を 12 件取得/);
   await noDownload();
-  await popup.click("partial");
-  await popup.state("success");
+  await popup.click("partial", "success");
   const allText = await download(".md");
   assert.deepEqual([...allText.markdown.matchAll(/発言 (\d+)/g)].map(m => Number(m[1])), Array.from({ length: 12 }, (_, i) => i));
   assert.match(allText.markdown, /- File: slow.txt/);
@@ -294,13 +285,11 @@ export async function verifyGeneratedFiles({ page, open, downloads }) {
       .replace("ファイルをダウンロード", "Télécharger le fichier")
   ]) {
     popup = await fixture(dialogue(unsupported));
-    await popup.click("save");
-    await popup.state("warning");
+    await popup.click("save", "warning");
     assert.match(await popup.text(), /取得できない生成ファイル/);
     assert.deepEqual(await page.evaluate(() => clicks), []);
     await noDownload();
-    await popup.click("partial");
-    await popup.state("success");
+    await popup.click("partial", "success");
     assert.match((await download(".md")).markdown, /- File: report.pdf/);
     await popup.close();
   }
@@ -310,8 +299,7 @@ export async function verifyGeneratedFiles({ page, open, downloads }) {
     popup = await fixture(dialogue(card(id, "report.pdf")), source, () => page.evaluate(() => {
       document.querySelector("button[data-file]").dataset.name = "report (1).pdf";
     }));
-    await popup.click("save");
-    await popup.state("warning");
+    await popup.click("save", "warning");
     assert.deepEqual(await page.evaluate(() => prevented), [true]);
     assert.equal(requests.length, 1);
     await noDownload();
@@ -322,8 +310,7 @@ export async function verifyGeneratedFiles({ page, open, downloads }) {
     () => page.evaluate(() => {
       document.querySelector("[data-file=normalized]").dataset.name = "ガイド.txt".normalize("NFD");
     }));
-  await popup.click("save");
-  await popup.state("success");
+  await popup.click("save", "success");
   assert.deepEqual(await page.evaluate(() => prevented), [true]);
   assert.equal(new TextDecoder().decode((await download()).zip["files/ガイド.txt"]), "normalized");
   await popup.close();
@@ -342,12 +329,10 @@ export async function verifyGeneratedFiles({ page, open, downloads }) {
   console.log("OK 取得経路のない添付を単独でも警告し、別名保存を止め、同じ日本語名の正規化差を許容");
 
   popup = await fixture(dialogue(card("expired", "lost.bin") + card("ok", "kept.txt")));
-  await popup.click("save");
-  await popup.state("warning");
+  await popup.click("save", "warning");
   assert.match(await popup.text(), /取得できない生成ファイル/);
   await noDownload();
-  await popup.click("partial");
-  await popup.state("success");
+  await popup.click("partial", "success");
   assert.equal(await popup.evaluate("document.getElementById('statusLabel').innerText"), "ZIP の保存を開始（ファイル 1 件）");
   assert.match(await popup.text(), /一部の添付は名前や説明のみ/);
   const subset = await download();
@@ -356,12 +341,10 @@ export async function verifyGeneratedFiles({ page, open, downloads }) {
   await popup.close();
 
   popup = await fixture(dialogue(card("expired", "retry.txt")));
-  await popup.click("save");
-  await popup.state("warning");
+  await popup.click("save", "warning");
   await noDownload();
   await page.locator("[data-file=expired]").evaluate(button => { button.dataset.file = "retried"; });
-  await popup.click("retry");
-  await popup.state("success");
+  await popup.click("retry", "success");
   assert.equal(new TextDecoder().decode((await download()).zip["files/retry.txt"]), "retried");
   await popup.close();
 
@@ -371,11 +354,9 @@ export async function verifyGeneratedFiles({ page, open, downloads }) {
     document.querySelector("[data-file=invalid]").dataset.url = delivery.replace(".com", ".com.invalid") + "?sig=fake";
     document.querySelector("[data-file=redirect]").dataset.url = delivery + "?sig=redirect";
   }, delivery);
-  await popup.click("save");
-  await popup.state("warning");
+  await popup.click("save", "warning");
   await noDownload();
-  await popup.click("partial");
-  await popup.state("success");
+  await popup.click("partial", "success");
   assert.equal(await popup.evaluate("document.getElementById('statusLabel').innerText"), "Markdown（.md）の保存を開始");
   assert.match(await popup.text(), /発言 2 件。添付は名前や説明のみ/);
   const plain = await download(".md");
@@ -471,8 +452,7 @@ export async function verifyGeneratedFiles({ page, open, downloads }) {
   await noDownload();
 
   popup = await fixture(dialogue(card("unidentified")).replace('data-message-id="a"', ""));
-  await popup.click("save");
-  await popup.state("warning");
+  await popup.click("save", "warning");
   assert.match(await popup.text(), /取得できない生成ファイル/);
   assert.deepEqual(await page.evaluate(() => clicks), []);
   await popup.close();

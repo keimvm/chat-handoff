@@ -270,14 +270,12 @@ export async function verifyProviders({ page, open, checkDownload, fileNames }) 
       "[data-testid=assistant-message]", "data-turn-key"]
   ]) {
     const switched = await fixture(url, html);
-    await switched.click("copy");
-    await switched.state("warning");
+    await switched.click("copy", "warning");
     await page.locator(selector).evaluate((selected, key) => {
       selected.setAttribute(key, "regenerated");
       selected.textContent = "回答の再生成";
     }, attribute);
-    await switched.click("partial");
-    await switched.state("error");
+    await switched.click("partial", "error");
     assert.deepEqual(await switched.evaluate("copies"), []);
     assert.match(await switched.text(), /切り替わりました/);
     await switched.close();
@@ -287,12 +285,10 @@ export async function verifyProviders({ page, open, checkDownload, fileNames }) 
   const threads = await fixture(claude, `<main><div role="feed" data-active="true" data-thread-id="one">${claudeRows}</div>
     <div role="feed" data-thread-id="two"><div data-testid="assistant-message" data-is-streaming="true">private-marker</div></div></main>`);
   await threads.state("ready");
-  await threads.click("copy");
-  await threads.state("success");
+  await threads.click("copy", "success");
   assert.deepEqual(await threads.evaluate("copies"), [question + file + answer + artifact]);
   await page.evaluate(() => { document.querySelector("[data-active]").dataset.threadId = "three"; });
-  await threads.click("copy");
-  await threads.state("error");
+  await threads.click("copy", "error");
   assert.deepEqual(await threads.evaluate("copies"), [question + file + answer + artifact]);
   await threads.close();
   console.log("OK 別スレッドの生成状態を分離し、Claude のスレッド変更を検出");
@@ -341,9 +337,8 @@ export async function verifyProviders({ page, open, checkDownload, fileNames }) 
     }, url === gemini);
     const popup = await open();
     await popup.state("ready");
-    await popup.click("copy");
     // 上端で追加読み込みが止まり、末尾まで重なって観測できたので警告なしで全件扱いになる。
-    await popup.state("success");
+    await popup.click("copy", "success");
     assert.match(await popup.text(), /全 24 件/);
     assert.equal(await page.locator("main").evaluate(el => el.scrollTop), url === gemini ? 607 : 367);
     const expected = "## Conversation\n\n" + Array.from({ length: 12 }, (_, i) =>
@@ -391,8 +386,7 @@ export async function verifyProviders({ page, open, checkDownload, fileNames }) 
   });
   const chatgptBottom = await open();
   await chatgptBottom.state("ready");
-  await chatgptBottom.click("copy");
-  await chatgptBottom.state("success");
+  await chatgptBottom.click("copy", "success");
   assert.match(await chatgptBottom.text(), /全 20 件/);
   const chatgptExpected = "## Conversation\n\n" + Array.from({ length: 20 }, (_, i) =>
     `### ${i % 2 ? "Assistant" : "User"}\n\n${i % 2 ? "回答 " + i : "質問 " + i}\n`).join("\n");
@@ -435,8 +429,7 @@ async function verifyChatGPTCapture(page, open) {
     });
   });
   const history = await open();
-  await history.click("copy");
-  await history.state("success");
+  await history.click("copy", "success");
   assert.deepEqual(await history.evaluate("copies"), [
     "## Conversation\n\n### User\n\n先頭の質問\n\n### User\n\n質問\n\n" + file +
     "### Assistant\n\n回答[出典](https://example.invalid/source)\n\nReferenced Attachments:\n- Image: image\n  - Alt text: 写真\n"
@@ -478,8 +471,7 @@ async function verifyChatGPTCapture(page, open) {
     };
   });
   const diagrams = await open();
-  await diagrams.click("copy");
-  await diagrams.state("success");
+  await diagrams.click("copy", "success");
   const code = s => "```mermaid\ngraph TD\n" + s + "\n```";
   assert.deepEqual(await diagrams.evaluate("copies"), [
     question + "### Assistant\n\n手順\n\n" + code("  A-->B") + "\n\n次の図\n\n" +
@@ -492,20 +484,17 @@ async function verifyChatGPTCapture(page, open) {
     document.querySelector("[data-code-block-source] code").textContent = "graph TD\nC-->E";
   }, { once: true }));
   const changed = await open();
-  await changed.click("copy");
-  await changed.state("error");
+  await changed.click("copy", "error");
   assert.match(await changed.text(), /発言の内容や順序が一致しません/);
   assert.deepEqual(await changed.evaluate("copies"), []);
   await changed.close();
   await page.locator("[data-code-block-source] code").evaluate(el => { el.textContent = "graph TD\nC-->D"; });
   await page.locator("#figure").evaluate(el => el.remove());
   const missing = await open();
-  await missing.click("copy");
-  await missing.state("warning");
+  await missing.click("copy", "warning");
   assert.match(await missing.text(), /図のソースコード/);
   assert.deepEqual(await missing.evaluate("copies"), []);
-  await missing.click("partial");
-  await missing.state("success");
+  await missing.click("partial", "success");
   assert.deepEqual(await missing.evaluate("copies"), [
     question + "### Assistant\n\n手順\n\n次の図\n\n" + code("B-->C") + "\n\n" + code("C-->D") + "\n"
   ]);

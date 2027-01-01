@@ -1,4 +1,20 @@
+import assert from "node:assert/strict";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
+
+// 起動時の書き込みも記録する。一時ビルドの各実行環境で別々に記録を持つ。
+export async function mockClipboard(extension) {
+  const mock = `self.copies = [];
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async text => {
+      if (self.deny) throw new Error("private-marker");
+      self.copies.push(text);
+    } } });`;
+  for (const name of ["popup.js", "worker.js"]) {
+    const file = join(extension, name);
+    await writeFile(file, mock + "\n" + await readFile(file, "utf8"));
+  }
+}
 
 export async function until(check, label, timeout = 5000) {
   const end = Date.now() + timeout;
@@ -45,14 +61,15 @@ export async function openPopup(browser, id, targetId) {
   const state = async (expected, timeout) => until(async () =>
     (await evaluate("document.getElementById('status')?.dataset.state")) === expected, "期待する状態に遷移しない " + expected, timeout);
   await until(async () => evaluate("['ready','error'].includes(document.getElementById('status')?.dataset.state)"), "初期判定");
-  await evaluate(`window.copies = [];
-    Object.defineProperty(navigator, "clipboard", { value: { writeText: async text => {
-      if (window.deny) throw new Error("private-marker");
-      window.copies.push(text);
-    } } });`);
+  assert.equal(await evaluate("copies.length"), 0, "ポップアップの起動中にコピーされました");
   return {
     evaluate, state,
-    click: button => evaluate(`document.getElementById("${button}").click()`),
+    async click(button, expected, timeout) {
+      const stateAfterClick = await evaluate(`document.getElementById("${button}").click();
+        document.getElementById("status").dataset.state`);
+      assert.equal(stateAfterClick, "checking", button + " の処理が開始されませんでした");
+      if (expected !== undefined) await state(expected, timeout);
+    },
     text: () => evaluate("document.body.innerText"),
     async close() {
       await browser.send("Target.closeTarget", { targetId: popup.targetId });

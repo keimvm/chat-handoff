@@ -62,23 +62,14 @@ function waitForUpdate(
       resolve();
     }
     signal?.addEventListener("abort", done, { once: true });
-    if (mode !== "scroll") {
-      if (typeof MutationObserver !== "undefined") {
-        observer = new MutationObserver(() => {
-          if (frame !== undefined) return;
-          if (typeof requestAnimationFrame === "function") {
-            frame = requestAnimationFrame(done);
-          } else {
-            done();
-          }
-        });
-        observer.observe(root, {
-          childList: true, subtree: true, attributes: true,
-          attributeFilter: ["aria-busy", "hidden", "aria-hidden"]
-        });
-      }
-    } else if (typeof requestAnimationFrame === "function") {
+    if (mode === "scroll") {
       frame = requestAnimationFrame(() => { frame = requestAnimationFrame(done); });
+    } else if (typeof MutationObserver !== "undefined") {
+      observer = new MutationObserver(() => { frame ??= requestAnimationFrame(done); });
+      observer.observe(root, {
+        childList: true, subtree: true, attributes: true,
+        attributeFilter: ["aria-busy", "hidden", "aria-hidden"]
+      });
     }
   });
 }
@@ -135,7 +126,6 @@ export async function scan(page: ConversationPage, target: Target, options: Scan
   let descending = false;
   let previousTop = initialTop;
   let previousHeight = root.scrollHeight;
-  let previousFromBottom = previousHeight - previousTop;
   let previousFirstKey: string | undefined;
   let topSince: number | undefined;
   let stalls = 0;
@@ -173,13 +163,12 @@ export async function scan(page: ConversationPage, target: Target, options: Scan
 
       const top = root.scrollTop;
       const height = root.scrollHeight;
-      const fromBottom = height - top;
       const firstKey = window.loading ? previousFirstKey : firstTurnKey(window.turns);
       const firstChanged = !window.loading && firstKey !== undefined && firstKey !== previousFirstKey;
       // 上方向では content-visibility 展開や先頭追加による scrollTop 押し戻しを進展として扱う。
       const movedInDirection = descending
-        ? top > previousTop || fromBottom < previousFromBottom
-        : top < previousTop || fromBottom > previousFromBottom || height > previousHeight;
+        ? top > previousTop || height - top < previousHeight - previousTop
+        : top < previousTop || height > previousHeight;
       const progress = collector.count > before || movedInDirection || (!descending && firstChanged);
 
       const atTop = top <= 0;
@@ -198,14 +187,12 @@ export async function scan(page: ConversationPage, target: Target, options: Scan
       const grewAtTop = settlingTop && (height > previousHeight || collector.count > before || firstChanged);
       previousTop = top;
       previousHeight = height;
-      previousFromBottom = fromBottom;
       if (!window.loading) previousFirstKey = firstKey;
 
       if (!window.loading) {
         if (!descending) {
           if (window.atStart || (atTop && window.atStart === undefined && !settlingTop)) {
             descending = true;
-            topSince = undefined;
             reached.start = !scrollable;
           } else if (settlingTop) {
             if (topSince === undefined) {
@@ -220,7 +207,6 @@ export async function scan(page: ConversationPage, target: Target, options: Scan
               }
             } else if (now - topSince >= topSettleMs) {
               descending = true;
-              topSince = undefined;
               stalls = 0;
               reached.start = true;
             }

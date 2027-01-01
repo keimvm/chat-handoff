@@ -150,7 +150,7 @@ async (page) => {
 
       for (const [mode, count, state] of [
         ["static", 120, "complete"], ["virtual", 120, "complete"], ["virtual", 1000, "complete"],
-        ["gap", 120, "warning"], ["unknown", 120, "warning"], ["local-total", 120, "warning"],
+        ["gap", 120, "warning"], ["unknown", 120, "complete"], ["local-total", 120, "warning"],
         ["limit", 120, "warning"], ["prepend", 120, "complete"], ["delayed", 120, "complete"],
         ["switch", 120, "abort"], ["empty", 0, "abort"], ["variable", 48, "complete"],
         ["branch", 24, "abort"], ["generating", 24, "abort"], ["cancel", 24, "abort"]
@@ -188,16 +188,19 @@ async (page) => {
         }
       }
 
-      const warning = fixture("unknown", 16);
+      const warning = fixture("local-total", 16);
       const pending = await warning.engine.capture(warning.options);
+      check(pending.state === "warning" && pending.reasons.includes("inconsistent-total"), "対象変更前の総数不一致");
       warning.target.threadId = "other";
       rejects(() => warning.engine.prepare(pending.id, "accept-partial"), "target-changed");
       warning.dispose();
 
-      const closed = fixture("unknown", 16);
+      const closed = fixture("local-total", 16);
       const previous = await closed.engine.capture(closed.options);
+      check(previous.state === "warning", "再試行前の警告");
       const again = await closed.engine.capture(closed.options);
-      check(again.state === "warning" && previous.id !== again.id, "再試行時に警告を再判定");
+      check(again.state === "warning" && again.reasons.includes("inconsistent-total") && previous.id !== again.id,
+        "再試行時に警告を再判定");
       rejects(() => closed.engine.prepare(previous.id, "accept-partial"), "unavailable");
       rejects(() => closed.engine.prepare(again.id), "confirmation-required");
       closed.control.abort();

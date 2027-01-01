@@ -1,6 +1,6 @@
 import { CaptureError, captureLimits, failures, warnings } from "../core/conversation";
 import type { CaptureResult } from "../content/capture";
-import { chunkSize } from "./transfer";
+import { chunkSize, isInteger, isRecord } from "./transfer";
 
 export const tabChannel = "handoff.capture";
 export const clipboardChannel = "handoff.clipboard";
@@ -14,24 +14,16 @@ export type Command =
   | { type: "begin"; id: number; length: number }
   | { type: "append"; id: number; offset: number; chunk: string };
 
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function integer(value: unknown, min = 1): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= min;
-}
-
 export function validCommand(value: unknown): value is Command {
-  if (!record(value)) return false;
+  if (!isRecord(value)) return false;
   if (value.type === "check") return typeof value.source === "string";
   if (value.type === "capture") return typeof value.includeAttachments === "boolean";
-  if (!integer(value.id)) return false;
+  if (!isInteger(value.id)) return false;
   switch (value.type) {
     case "prepare": return typeof value.partial === "boolean";
-    case "read": return integer(value.offset, 0);
-    case "begin": return integer(value.length);
-    case "append": return integer(value.offset, 0) && typeof value.chunk === "string" &&
+    case "read": return isInteger(value.offset, 0);
+    case "begin": return isInteger(value.length);
+    case "append": return isInteger(value.offset, 0) && typeof value.chunk === "string" &&
       value.chunk.length > 0 && value.chunk.length <= chunkSize;
     case "verify":
     case "clear":
@@ -41,7 +33,7 @@ export function validCommand(value: unknown): value is Command {
 }
 
 export function captureReport(value: unknown): Exclude<CaptureResult, { state: "abort" }> & { title: string } {
-  if (!record(value) || !integer(value.id) || !integer(value.count) || typeof value.restored !== "boolean" ||
+  if (!isRecord(value) || !isInteger(value.id) || !isInteger(value.count) || typeof value.restored !== "boolean" ||
       typeof value.title !== "string" ||
       (value.state !== "complete" && value.state !== "warning") || !Array.isArray(value.reasons) ||
       !value.reasons.every(reason => warnings.includes(reason)) ||
@@ -81,7 +73,7 @@ export function serve(port: chrome.runtime.Port, handle: Handler, dispose: () =>
   port.onDisconnect.addListener(close);
   port.onMessage.addListener(async (request: unknown) => {
     if (closed) return;
-    if (busy || !record(request) || !integer(request.seq) || !validCommand(request.command)) {
+    if (busy || !isRecord(request) || !isInteger(request.seq) || !validCommand(request.command)) {
       close();
       port.disconnect();
       return;
@@ -126,9 +118,9 @@ export function connect(port: chrome.runtime.Port, onDisconnect?: () => void) {
     onDisconnect?.();
   });
   port.onMessage.addListener((response: unknown) => {
-    if (!pending || !record(response) || response.seq !== seq) return close();
+    if (!pending || !isRecord(response) || response.seq !== seq) return close();
     if ("progress" in response) {
-      if (!pending.progress || !integer(response.progress, 0)) return close();
+      if (!pending.progress || !isInteger(response.progress, 0)) return close();
       return pending.progress(response.progress);
     }
     const request = pending;

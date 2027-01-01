@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { CaptureEngine } from "../src/engine";
-import type { Target } from "../src/engine";
+import type { Target } from "../src/core/conversation";
 import { generatedFileReference } from "../src/content/attachments";
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -43,6 +43,8 @@ function fakeRow(id: string, role: "user" | "assistant", markdown: string, top: 
 }
 
 function fakeRoot(scrollHeight: number, clientHeight: number, scrollTop: number, onScroll?: (top: number) => void) {
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), 0));
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
   const root = {
     scrollTop, scrollHeight, clientHeight, clientTop: 0,
     ownerDocument: { scrollingElement: null as unknown },
@@ -59,8 +61,6 @@ function fakeRoot(scrollHeight: number, clientHeight: number, scrollTop: number,
 it.each([[15, 15], [30, 24]])("添付 %i 件の待ち時間が本文の走査時間を奪わず、添付だけを上限で打ち切る", async (count, attempts) => {
   let now = 0;
   vi.stubGlobal("performance", { now: () => now });
-  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => setTimeout(() => cb(now), 0));
-  vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
   const read = vi.fn(async () => { now += 5000; return undefined; });
   const root = fakeRoot(300, 200, 0);
   const first = { ...fakeRow("a", "assistant", "先頭", 0),
@@ -82,8 +82,6 @@ it.each([[15, 15], [30, 24]])("添付 %i 件の待ち時間が本文の走査時
 });
 
 it("上方向スクロール中に高さ展開で scrollTop が押し戻されても最上部まで到達する", async () => {
-  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), 0));
-  vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
   const turns = Array.from({ length: 12 }, (_, i) =>
     fakeRow("t-" + i, i % 2 ? "assistant" : "user", "発言 " + i, i * 100));
   let expansions = 6;
@@ -109,16 +107,10 @@ it("上方向スクロール中に高さ展開で scrollTop が押し戻され�
   });
   expect(reachedTop).toBe(true);
   expect(cleaned).toBe(true);
-  expect(result.state).toBe("complete");
-  if (result.state === "complete") {
-    expect(result.count).toBe(12);
-    expect(result.reasons).toEqual([]);
-  }
+  expect(result).toMatchObject({ state: "complete", count: 12, reasons: [] });
 });
 
 it("aria-busy なしで上端到達後に過去発言が複数回遅延追加されても最上部まで読み込む", async () => {
-  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), 0));
-  vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
   let start = 4;
   let pendingTimer: ReturnType<typeof setTimeout> | undefined;
   const makeTurns = () => Array.from({ length: 8 - start }, (_, i) => {
@@ -145,10 +137,8 @@ it("aria-busy なしで上端到達後に過去発言が複数回遅延追加さ
     signal: new AbortController().signal, timeoutMs: 4000, maxStalls: 5, topSettleMs: 120
   });
   expect(start).toBe(0);
-  expect(result.state).toBe("complete");
+  expect(result).toMatchObject({ state: "complete", count: 8, reasons: [] });
   if (result.state === "complete") {
-    expect(result.count).toBe(8);
-    expect(result.reasons).toEqual([]);
     const header = engine.prepare(result.id);
     const chunk = engine.readChunk(result.id, 0);
     expect(chunk.done).toBe(true);
@@ -159,8 +149,6 @@ it("aria-busy なしで上端到達後に過去発言が複数回遅延追加さ
 });
 
 it("仮想リストが位置を戻した後に元の発言を遅れて描画し直しても閲覧位置を復元する", async () => {
-  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), 0));
-  vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
   const initialTop = 1400;
   let mountedAt: number | undefined;
   const root = fakeRoot(2000, 600, initialTop, top => {
@@ -183,7 +171,6 @@ it("仮想リストが位置を戻した後に元の発言を遅れて描画し�
   const result = await new CaptureEngine(page).capture({
     signal: new AbortController().signal, timeoutMs: 2000, maxStalls: 3, topSettleMs: 30
   });
-  expect(result.state).toBe("complete");
-  if (result.state === "complete") expect(result.restored).toBe(true);
+  expect(result).toMatchObject({ state: "complete", restored: true });
   expect(root.scrollTop).toBe(initialTop);
 });

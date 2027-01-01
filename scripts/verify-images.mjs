@@ -58,13 +58,11 @@ export async function verifyImages({ page, open, downloads }) {
   const denied = `<img alt="読めない画像" src="${external}">`;
   await fixture(card, generated);
   const popup = await open();
-  await popup.click("copy");
-  await popup.state("success");
+  await popup.click("copy", "success");
   const [copy] = await popup.evaluate("copies");
   assert.match(copy, /Alt text: 赤[\s\S]*### Assistant[\s\S]*Alt text: 青/);
   assert.doesNotMatch(copy, /data:image|images\/|private-marker/);
-  await popup.click("save");
-  await popup.state("success");
+  await popup.click("save", "success");
   assert.equal(await popup.evaluate("document.getElementById('statusLabel').innerText"), "ZIP の保存を開始（画像 2 枚）");
   const archive = await download(".zip");
   const status = await popup.evaluate("document.getElementById('statusDetail').textContent");
@@ -95,12 +93,10 @@ export async function verifyImages({ page, open, downloads }) {
   const loaded = requests;
   assert.equal(loaded, 1);
   const partial = await open();
-  await partial.click("save");
-  await partial.state("warning");
+  await partial.click("save", "warning");
   assert.match(await partial.text(), /読み取れない画像/);
   assert.deepEqual(new Set(await files()), original);
-  await partial.click("partial");
-  await partial.state("success");
+  await partial.click("partial", "success");
   const subset = unzipSync(await download(".zip"));
   assert.deepEqual(Object.keys(subset).sort(), ["conversation.md", "images/001.png"]);
   assert.ok(png(red).equals(subset["images/001.png"]));
@@ -112,25 +108,21 @@ export async function verifyImages({ page, open, downloads }) {
 
   await fixture("", denied);
   const none = await open();
-  await none.click("save");
-  await none.state("warning");
+  await none.click("save", "warning");
   assert.deepEqual(new Set(await files()), original);
-  await none.click("partial");
-  await none.state("success");
+  await none.click("partial", "success");
   const plain = (await download(".md")).toString();
   assert.match(plain, /Alt text: 読めない画像/);
   assert.doesNotMatch(plain, /images\/|private-marker/);
   await none.close();
   await fixture("", denied);
   const retry = await open();
-  await retry.click("save");
-  await retry.state("warning");
+  await retry.click("save", "warning");
   await page.locator("img[alt='読めない画像']").evaluate(async (image, src) => {
     image.src = src;
     await image.decode();
   }, blue);
-  await retry.click("retry");
-  await retry.state("success");
+  await retry.click("retry", "success");
   const retried = unzipSync(await download(".zip"));
   assert.ok(png(blue).equals(retried["images/001.png"]));
   await retry.close();
@@ -140,8 +132,7 @@ export async function verifyImages({ page, open, downloads }) {
   await fixture("", `<div style="background:rgb(12,34,56)">
     <img style="width:640px" src="data:image/svg+xml,${encodeURIComponent(svg)}"></div>`);
   const vector = await open();
-  await vector.click("save");
-  await vector.state("success");
+  await vector.click("save", "success");
   const high = unzipSync(await download(".zip"));
   const diagram = await page.evaluate(async src => {
     const image = new Image();
@@ -162,8 +153,7 @@ export async function verifyImages({ page, open, downloads }) {
     <img alt="PDF" width="16" height="16" src="${red}"></button>`,
     `<button aria-label="拡大"><img alt="" src="${blue}"></button>`);
   const controls = await open();
-  await controls.click("save");
-  await controls.state("success");
+  await controls.click("save", "success");
   const previews = unzipSync(await download(".zip"));
   assert.deepEqual(Object.keys(previews).sort(), ["conversation.md", "images/001.png"]);
   assert.match(new TextDecoder().decode(previews["conversation.md"]), /- File: 資料\.pdf/);
